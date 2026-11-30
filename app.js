@@ -155,22 +155,59 @@ function setButtonLoading(button, loading, text = '') {
    LOGIN / LOGOUT
    ===================================================== */
 
+
 function showLogin() {
-  if ($('loginPage')) $('loginPage').style.display = '';
-  if ($('appPage')) $('appPage').style.display = 'none';
+  const login = $('loginPage');
+  const app = $('appPage');
+
+  if (login) {
+    login.classList.remove('hidden');
+    login.style.display = '';
+  }
+
+  if (app) {
+    app.classList.add('hidden');
+    app.style.display = '';
+  }
+
+  if ($('adminSidebar')) {
+    $('adminSidebar').classList.add('hidden');
+  }
+
+  if ($('expertSidebar')) {
+    $('expertSidebar').classList.add('hidden');
+  }
+
+  document.querySelectorAll('.page-section').forEach(section => {
+    section.classList.add('hidden');
+  });
 }
 
 function showApp() {
-  if ($('loginPage')) $('loginPage').style.display = 'none';
-  if ($('appPage')) $('appPage').style.display = '';
+  const login = $('loginPage');
+  const app = $('appPage');
 
-  if ($('user-area')) {
-    $('user-area').innerHTML = `
+  if (login) {
+    login.style.display = 'none';
+  }
+
+  if (app) {
+    app.classList.remove('hidden');
+    app.style.display = '';
+  }
+
+  const userArea = $('user-area') ||
+    document.querySelector('.user-area');
+
+  if (userArea) {
+    userArea.innerHTML = `
       <span>${escapeHTML(currentUser?.full_name || '')}</span>
       <span class="user-role">
         ${currentUser?.role === 'admin' ? 'مدیر' : 'کارشناس'}
       </span>
-      <button type="button" id="logoutBtn">خروج</button>
+      <button type="button" id="logoutBtn" class="logout-btn">
+        خروج
+      </button>
     `;
   }
 
@@ -189,9 +226,17 @@ function toggleRoleSections(role) {
   const admin = $('adminSidebar');
   const expert = $('expertSidebar');
 
-  if (admin) admin.style.display = role === 'admin' ? '' : 'none';
-  if (expert) expert.style.display = role === 'expert' ? '' : 'none';
+  if (admin) {
+    admin.classList.toggle('hidden', role !== 'admin');
+    admin.style.display = role === 'admin' ? '' : 'none';
+  }
+
+  if (expert) {
+    expert.classList.toggle('hidden', role !== 'expert');
+    expert.style.display = role === 'expert' ? '' : 'none';
+  }
 }
+
 
 function attachLogoutButton() {
   const button = $('logoutBtn');
