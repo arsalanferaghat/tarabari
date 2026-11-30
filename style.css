@@ -894,3 +894,44 @@ tbody tr:hover {
         padding: 0;
     }
 }
+
+.score-pill {
+    display: inline-block;
+    padding: 5px 10px;
+    border-radius: 20px;
+    font-weight: 700;
+    font-size: 11px;
+}
+
+.score-pill.good {
+    color: #147746;
+    background: #e7f5ec;
+}
+
+.score-pill.medium {
+    color: #986a12;
+    background: #fff5dc;
+}
+
+.score-pill.bad {
+    color: #bd3434;
+    background: #ffeded;
+}
+
+.detail-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 5px 15px;
+}
+
+.detail-grid p {
+    background: #f6f8f6;
+    padding: 10px;
+    border-radius: 8px;
+}
+
+@media(max-width:600px) {
+    .detail-grid {
+        grid-template-columns: 1fr;
+    }
+}
