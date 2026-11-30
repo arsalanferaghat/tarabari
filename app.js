@@ -5,10 +5,10 @@
    TRANSPORT EVALUATION SYSTEM
    Frontend Application
    Cloudflare Workers + D1
+   Optimized Version
    ===================================================== */
 
 const API_URL = 'https://transport-evaluation.arsalanfaraghat8.workers.dev';
-
 const TOKEN_KEY = 'transport_evaluation_token';
 
 let currentUser = null;
@@ -25,6 +25,15 @@ let unitSearchTimer = null;
 let currentEvaluation = null;
 let sectionLoaded = {};
 let sectionPromises = {};
+
+// جلوگیری از درخواست‌های GET تکراری
+const pendingGetRequests = new Map();
+
+// کنترل هم‌زمانی ورود و خروج
+let authGeneration = 0;
+
+// جلوگیری از ثبت دوباره ارزیابی
+let evaluationSubmitting = false;
 
 const $ = id => document.getElementById(id);
 
@@ -49,64 +58,94 @@ function getToken() {
 }
 
 /* =====================================================
-   API
+   API - REQUEST DEDUPLICATION
    ===================================================== */
 
 async function api(path, options = {}) {
-  const headers = {
-    ...(options.headers || {})
-  };
-
+  const method = String(options.method || 'GET').toUpperCase();
   const token = getToken();
 
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+  // کلید درخواست شامل توکن است تا درخواست دو نشست متفاوت
+  // به اشتباه با یکدیگر ادغام نشوند.
+  const requestKey = `${token}::${method}::${path}`;
+
+  if (method === 'GET' && pendingGetRequests.has(requestKey)) {
+    return pendingGetRequests.get(requestKey);
   }
 
-  const config = {
-    method: options.method || 'GET',
-    headers,
-    cache: 'no-store'
-  };
+  const requestPromise = (async () => {
+    const headers = {
+      ...(options.headers || {})
+    };
 
-  if (options.body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-    config.body = JSON.stringify(options.body);
-  }
-
-  let response;
-
-  try {
-    response = await fetch(API_URL + path, config);
-  } catch {
-    throw new Error('ارتباط با سرور برقرار نشد. اینترنت را بررسی کنید.');
-  }
-
-  const contentType = response.headers.get('content-type') || '';
-
-  let result;
-
-  if (contentType.includes('application/json')) {
-    result = await response.json();
-  } else {
-    result = await response.text();
-  }
-
-  if (!response.ok) {
-    if (response.status === 401) {
-      sessionStorage.removeItem(TOKEN_KEY);
-      currentUser = null;
-      showLogin();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
     }
 
-    const message = result?.error ||
-      result?.message ||
-      'خطایی در ارتباط با سرور رخ داد.';
+    const config = {
+      method,
+      headers,
+      cache: 'no-store'
+    };
 
-    throw new Error(message);
+    if (options.body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      config.body = JSON.stringify(options.body);
+    }
+
+    let response;
+
+    try {
+      response = await fetch(API_URL + path, config);
+    } catch {
+      throw new Error('ارتباط با سرور برقرار نشد. اینترنت را بررسی کنید.');
+    }
+
+    const contentType = response.headers.get('content-type') || '';
+
+    let result;
+
+    if (contentType.includes('application/json')) {
+      result = await response.json();
+    } else {
+      result = await response.text();
+    }
+
+    if (!response.ok) {
+      // پاسخ دیرهنگام نشست قدیمی نباید نشست جدید را خارج کند.
+      if (
+        response.status === 401 &&
+        getToken() === token
+      ) {
+        sessionStorage.removeItem(TOKEN_KEY);
+        currentUser = null;
+        authGeneration++;
+        showLogin();
+      }
+
+      const message = result?.error ||
+        result?.message ||
+        'خطایی در ارتباط با سرور رخ داد.';
+
+      throw new Error(message);
+    }
+
+    return result;
+  })();
+
+  if (method !== 'GET') {
+    return requestPromise;
   }
 
-  return result;
+  pendingGetRequests.set(requestKey, requestPromise);
+
+  try {
+    return await requestPromise;
+  } finally {
+    if (pendingGetRequests.get(requestKey) === requestPromise) {
+      pendingGetRequests.delete(requestKey);
+    }
+  }
 }
 
 /* =====================================================
@@ -141,7 +180,10 @@ function setButtonLoading(button, loading, text = '') {
   if (!button) return;
 
   if (loading) {
-    button.dataset.originalText = button.textContent;
+    if (!button.disabled) {
+      button.dataset.originalText = button.textContent;
+    }
+
     button.disabled = true;
     button.textContent = text || 'لطفاً صبر کنید...';
   } else {
@@ -154,7 +196,6 @@ function setButtonLoading(button, loading, text = '') {
 /* =====================================================
    LOGIN / LOGOUT
    ===================================================== */
-
 
 function showLogin() {
   const login = $('loginPage');
@@ -180,6 +221,7 @@ function showLogin() {
 
   document.querySelectorAll('.page-section').forEach(section => {
     section.classList.add('hidden');
+    section.style.display = 'none';
   });
 }
 
@@ -237,7 +279,6 @@ function toggleRoleSections(role) {
   }
 }
 
-
 function attachLogoutButton() {
   const button = $('logoutBtn');
 
@@ -249,6 +290,9 @@ function attachLogoutButton() {
 async function login(event) {
   event?.preventDefault();
 
+  // هر ورود جدید، تلاش قبلی برای ورود خودکار را بی‌اعتبار می‌کند.
+  const attempt = ++authGeneration;
+
   const username = $('username')?.value.trim();
   const password = $('password')?.value || '';
   const button = $('loginBtn');
@@ -257,7 +301,9 @@ async function login(event) {
   if (errorBox) errorBox.textContent = '';
 
   if (!username || !password) {
-    if (errorBox) errorBox.textContent = 'نام کاربری و رمز عبور را وارد کنید.';
+    if (errorBox) {
+      errorBox.textContent = 'نام کاربری و رمز عبور را وارد کنید.';
+    }
     return;
   }
 
@@ -268,6 +314,10 @@ async function login(event) {
       method: 'POST',
       body: { username, password }
     });
+
+    // اگر درخواست ورود دیگری بعد از این شروع شده باشد،
+    // نتیجه این درخواست نباید اعمال شود.
+    if (attempt !== authGeneration) return;
 
     sessionStorage.setItem(TOKEN_KEY, result.token);
 
@@ -280,13 +330,20 @@ async function login(event) {
     showApp();
 
   } catch (error) {
-    if (errorBox) errorBox.textContent = error.message;
+    if (attempt === authGeneration && errorBox) {
+      errorBox.textContent = error.message;
+    }
   } finally {
-    setButtonLoading(button, false);
+    if (attempt === authGeneration) {
+      setButtonLoading(button, false);
+    }
   }
 }
 
 async function logout() {
+  // بی‌اعتبارکردن تمام بررسی‌های قبلی نشست
+  authGeneration++;
+
   try {
     await api('/api/logout', { method: 'POST' });
   } catch {
@@ -301,6 +358,8 @@ async function logout() {
   usersCache = [];
   evaluationsCache = [];
   historyCache = [];
+  currentEvaluation = null;
+
   sectionLoaded = {};
   sectionPromises = {};
 
@@ -308,7 +367,10 @@ async function logout() {
 }
 
 async function checkExistingLogin() {
-  if (!getToken()) {
+  const attempt = authGeneration;
+  const token = getToken();
+
+  if (!token) {
     showLogin();
     return;
   }
@@ -316,19 +378,33 @@ async function checkExistingLogin() {
   try {
     const result = await api('/api/me');
 
+    // اگر کاربر در این فاصله ورود یا خروج کرده باشد،
+    // نتیجه بررسی قدیمی نادیده گرفته می‌شود.
+    if (
+      attempt !== authGeneration ||
+      token !== getToken()
+    ) {
+      return;
+    }
+
     currentUser = result.user;
     showApp();
 
   } catch {
-    sessionStorage.removeItem(TOKEN_KEY);
-    showLogin();
+    if (
+      attempt === authGeneration &&
+      token === getToken()
+    ) {
+      sessionStorage.removeItem(TOKEN_KEY);
+      currentUser = null;
+      showLogin();
+    }
   }
 }
 
 /* =====================================================
    NAVIGATION
    ===================================================== */
-
 
 function showSection(sectionId) {
   document.querySelectorAll('.page-section').forEach(section => {
@@ -362,7 +438,6 @@ function showSection(sectionId) {
   loadSection(sectionId);
 }
 
-
 async function loadSection(sectionId) {
   if (sectionPromises[sectionId]) {
     return sectionPromises[sectionId];
@@ -385,18 +460,22 @@ async function loadSection(sectionId) {
 
   if (sectionLoaded[sectionId]) return;
 
-  sectionPromises[sectionId] = (async () => {
+  const promise = (async () => {
     try {
       await loader();
       sectionLoaded[sectionId] = true;
     } catch (error) {
       showError(error.message);
     } finally {
-      delete sectionPromises[sectionId];
+      if (sectionPromises[sectionId] === promise) {
+        delete sectionPromises[sectionId];
+      }
     }
   })();
 
-  return sectionPromises[sectionId];
+  sectionPromises[sectionId] = promise;
+
+  return promise;
 }
 
 /* =====================================================
@@ -446,6 +525,7 @@ async function loadAdminDashboard() {
   }
 
   evaluationsCache = evaluations;
+  usersCache = users;
 
   renderRecentEvaluations(
     evaluations.slice(0, 8),
@@ -492,8 +572,6 @@ async function loadUnits(page = currentUnitPage, search = currentUnitSearch) {
     $('unitsSearchCount').textContent =
       `تعداد واحدها: ${numberFormat(result.pagination?.total || 0)}`;
   }
-
-  // جستجو و صفحه‌بندی نباید فهرست کش انتخاب واحد را خراب کنند
 }
 
 function renderUnits(units) {
@@ -1555,6 +1633,9 @@ function resetEvaluationForm() {
 async function submitEvaluation(event) {
   event?.preventDefault();
 
+  // جلوگیری از ارسال هم‌زمان دوباره
+  if (evaluationSubmitting) return;
+
   const date = $('evaluationDate')?.value || todayISO();
 
   const scores = collectScores();
@@ -1566,6 +1647,7 @@ async function submitEvaluation(event) {
 
   const button = $('submitEvaluationBtn');
 
+  evaluationSubmitting = true;
   setButtonLoading(button, true, 'در حال ثبت ارزیابی...');
 
   const statusElement = $('overallStatus') ||
@@ -1591,13 +1673,17 @@ async function submitEvaluation(event) {
 
     showToast(result.message || 'ارزیابی ثبت شد.');
 
+    // به‌روزرسانی داشبورد پس از ثبت موفق
+    sectionLoaded.expertDashboard = false;
     await loadExpertDashboard();
+    sectionLoaded.expertDashboard = true;
 
     sectionLoaded.historySection = false;
 
   } catch (error) {
     showError(error.message);
   } finally {
+    evaluationSubmitting = false;
     setButtonLoading(button, false);
   }
 }
@@ -1679,7 +1765,6 @@ function showHistoryDetails(id) {
    ===================================================== */
 
 async function loadReports() {
-  // گزارش‌ها هنگام کلیک روی دکمه خروجی دریافت می‌شوند.
   const container = $('reportsSection');
 
   if (container && !container.dataset.initialized) {
@@ -1693,10 +1778,12 @@ async function exportReports() {
   setButtonLoading(button, true, 'در حال دریافت گزارش...');
 
   try {
+    const token = getToken();
+
     const response = await fetch(API_URL + '/api/admin/export', {
       method: 'GET',
       headers: {
-        Authorization: `Bearer ${getToken()}`
+        Authorization: `Bearer ${token}`
       },
       cache: 'no-store'
     });
@@ -1726,7 +1813,7 @@ async function exportReports() {
     link.click();
     link.remove();
 
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 
     showToast('گزارش دریافت شد.');
 
@@ -1743,7 +1830,7 @@ async function exportReports() {
 
 function attachGlobalEvents() {
 
-  // کلیک روی گزینه‌های منو
+  // کلیک روی گزینه‌های منو و عملیات
   document.addEventListener('click', event => {
     const nav = event.target.closest('[data-section]');
 
@@ -1815,7 +1902,6 @@ function attachGlobalEvents() {
     });
   }
 
-  // بعضی نسخه‌های HTML از unitsSearchBox به عنوان ورودی استفاده می‌کنند
   const alternateSearch = $('unitsSearchBox');
 
   if (
@@ -1846,6 +1932,8 @@ function attachGlobalEvents() {
   });
 
   // ثبت ارزیابی
+  // قفل evaluationSubmitting مانع ارسال دوباره می‌شود،
+  // حتی اگر کلیک و submit هر دو اجرا شوند.
   $('submitEvaluationBtn')?.addEventListener(
     'click',
     submitEvaluation
