@@ -2,900 +2,957 @@
 'use strict';
 
 /* =========================================
-   SEPID MAKIAN - TRANSPORT APP
+   TRANSPORT EVALUATION SYSTEM
+   Frontend Application
    ========================================= */
 
-// آدرس سرور پس از انتشار Cloudflare Worker
-const API_URL = 'https://YOUR-WORKER.workers.dev';
+const API_URL = 'https://transport-evaluation.arsalanfaraghat8.workers.dev';
 
 const $ = id => document.getElementById(id);
 
 let currentUser = null;
-let token = sessionStorage.getItem('sepid_token') || '';
 let unitsCache = [];
-let reportsCache = [];
-let selectedRatings = {
-    driving: 0,
-    cooperation: 0,
-    punctuality: 0,
-    duties: 0,
-    quarantine: 0,
-    discipline: 0
-};
+let usersCache = [];
+let evaluationsCache = [];
+let issueCounter = 0;
+
+const TOKEN_KEY = 'transport_evaluation_token';
 
 const criteria = [
-    { key: 'driving', title: 'نحوه رانندگی و رفتار رانندگان در واحد' },
-    { key: 'cooperation', title: 'همکاری با واحد' },
-    { key: 'punctuality', title: 'حضور به‌موقع' },
-    { key: 'duties', title: 'انجام وظایف' },
-    { key: 'quarantine', title: 'رعایت قرنطینه' },
-    { key: 'discipline', title: 'انضباط کاری' }
+  { key: 'driving_score', title: 'نحوه رانندگی و رعایت اصول ایمنی' },
+  { key: 'cooperation_score', title: 'همکاری و برخورد مناسب رانندگان' },
+  { key: 'punctuality_score', title: 'حضور به‌موقع و رعایت زمان‌بندی' },
+  { key: 'duties_score', title: 'انجام صحیح وظایف محوله' },
+  { key: 'quarantine_score', title: 'رعایت اصول بهداشتی و قرنطینه' },
+  { key: 'discipline_score', title: 'نظم و انضباط عمومی سرویس' }
 ];
 
-const titles = {
-    dashboard: ['داشبورد', 'مدیریت ارزیابی عملکرد ترابری'],
-    reports: ['گزارش ارزیابی‌ها', 'بررسی عملکرد واحدها'],
-    users: ['مدیریت کارشناسان', 'مدیریت حساب‌های کاربری'],
-    units: ['مدیریت واحدها', 'تعریف واحدهای مقصد'],
-    evaluation: ['ثبت ارزیابی روزانه', 'ارزیابی عملکرد ترابری'],
-    history: ['سوابق ارزیابی', 'سوابق واحد شما']
-};
+/* =========================================
+   ابزارهای عمومی
+   ========================================= */
 
-function showToast(message, error = false) {
-    const box = $('toast');
-    box.textContent = message;
-    box.className = 'toast show' + (error ? ' error' : '');
+function escapeHTML(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#039;'
+  })[char]);
+}
 
-    clearTimeout(showToast.timer);
-    showToast.timer = setTimeout(() => {
-        box.className = 'toast';
-    }, 3500);
+function showToast(message, type = 'success') {
+  const toast = $('toast');
+  if (!toast) return;
+
+  toast.textContent = message;
+  toast.style.background = type === 'error' ? '#b83232' : '#263d30';
+  toast.classList.add('show');
+
+  setTimeout(() => toast.classList.remove('show'), 3500);
+}
+
+function showError(message) {
+  showToast(message, 'error');
+}
+
+function getToken() {
+  return sessionStorage.getItem(TOKEN_KEY);
+}
+
+function setToken(token) {
+  sessionStorage.setItem(TOKEN_KEY, token);
+}
+
+function clearToken() {
+  sessionStorage.removeItem(TOKEN_KEY);
 }
 
 async function api(path, options = {}) {
-    const headers = {
-        ...(options.headers || {})
-    };
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(options.headers || {})
+  };
 
-    if (token) {
-        headers.Authorization = 'Bearer ' + token;
-    }
+  const token = getToken();
 
-    if (options.body && !(options.body instanceof FormData)) {
-        headers['Content-Type'] = 'application/json';
-    }
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
 
-    let result;
+  const response = await fetch(API_URL + path, {
+    ...options,
+    headers
+  });
+
+  const contentType = response.headers.get('content-type') || '';
+
+  if (!response.ok) {
+    let message = 'خطا در ارتباط با سرور';
 
     try {
-        result = await fetch(API_URL + path, {
-            ...options,
-            headers
-        });
-    } catch {
-        throw new Error('ارتباط با سرور برقرار نشد. اینترنت را بررسی کنید.');
+      const data = contentType.includes('application/json')
+        ? await response.json()
+        : await response.text();
+
+      message = data.detail || data.error || data.message || message;
+    } catch (_) {}
+
+    if (response.status === 401) {
+      clearToken();
+      currentUser = null;
     }
 
-    const contentType = result.headers.get('content-type') || '';
+    throw new Error(message);
+  }
 
-    if (!result.ok) {
-        let data = {};
+  if (contentType.includes('application/json')) {
+    return response.json();
+  }
 
-        if (contentType.includes('application/json')) {
-            data = await result.json();
-        }
-
-        if (result.status === 401) {
-            logout(false);
-        }
-
-        throw new Error(data.error || 'خطا در ارتباط با سرور');
-    }
-
-    if (contentType.includes('text/csv')) {
-        return result.blob();
-    }
-
-    return result.json();
+  return response.text();
 }
 
-function dateISO() {
-    const d = new Date();
-    const offset = d.getTimezoneOffset() * 60000;
-    return new Date(d.getTime() - offset).toISOString().slice(0, 10);
+function getArray(data, keys = []) {
+  if (Array.isArray(data)) return data;
+
+  for (const key of keys) {
+    if (Array.isArray(data?.[key])) return data[key];
+  }
+
+  return [];
 }
 
-function displayDate(date) {
-    if (!date) return '-';
+function formatDate(value) {
+  if (!value) return '—';
 
-    const parts = date.split('-').map(Number);
-    if (parts.length !== 3 || !parts.every(Number.isFinite)) return date;
-
-    return new Intl.DateTimeFormat('fa-IR', {
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-    }).format(new Date(parts[0], parts[1] - 1, parts[2]));
+  const date = String(value).slice(0, 10);
+  return date.replaceAll('-', '/');
 }
 
-function numberFa(value) {
-    return Number(value || 0).toLocaleString('fa-IR');
+function todayISO() {
+  const now = new Date();
+  const offset = now.getTimezoneOffset() * 60000;
+  return new Date(now.getTime() - offset).toISOString().slice(0, 10);
 }
 
-function safe(value) {
-    return String(value ?? '').replace(/[&<>"']/g, char => ({
-        '&': '&amp;',
-        '<': '&lt;',
-        '>': '&gt;',
-        '"': '&quot;',
-        "'": '&#39;'
-    })[char]);
-}
-
-function emptyRow(cols, text = 'اطلاعاتی برای نمایش وجود ندارد.') {
-    return `<tr><td colspan="${cols}" class="empty-row">${safe(text)}</td></tr>`;
-}
-
-function scoreColor(score) {
-    if (score >= 80) return 'good';
-    if (score >= 60) return 'medium';
-    return 'bad';
-}
-
-function scoreBadge(score) {
-    return `<span class="score-pill ${scoreColor(Number(score))}">
-        ${numberFa(score)}٪
-    </span>`;
+function isAdmin() {
+  return currentUser?.role === 'admin' ||
+    currentUser?.role === 'manager' ||
+    currentUser?.is_admin === true;
 }
 
 /* =========================================
-   LOGIN
+   ورود و خروج
    ========================================= */
 
-$('loginForm').addEventListener('submit', async event => {
-    event.preventDefault();
+async function handleLogin(event) {
+  event.preventDefault();
 
-    const button = event.submitter;
-    if (button) button.disabled = true;
+  const username = $('username').value.trim();
+  const password = $('password').value;
 
-    try {
-        const data = await api('/api/login', {
-            method: 'POST',
-            body: JSON.stringify({
-                username: $('username').value.trim(),
-                password: $('password').value
-            })
-        });
+  const button = $('loginBtn');
+  const errorBox = $('loginError');
 
-        token = data.token;
-        currentUser = data.user;
+  errorBox.textContent = '';
+  button.disabled = true;
+  button.textContent = 'در حال ورود...';
 
-        sessionStorage.setItem('sepid_token', token);
-        $('password').value = '';
+  try {
+    const result = await api('/api/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password })
+    });
 
-        await openApplication();
-
-    } catch (error) {
-        showToast(error.message, true);
-    } finally {
-        if (button) button.disabled = false;
+    if (!result.success || !result.token) {
+      throw new Error(result.error || 'ورود انجام نشد');
     }
-});
 
-async function restoreSession() {
-    if (!token) return;
+    setToken(result.token);
 
-    try {
-        const data = await api('/api/me');
-        currentUser = data.user;
-        await openApplication();
-    } catch {
-        token = '';
-        sessionStorage.removeItem('sepid_token');
+    currentUser = result.user || null;
+
+    if (!currentUser) {
+      const me = await api('/api/me');
+      currentUser = me.user || me;
     }
+
+    showApplication();
+    showToast('با موفقیت وارد سامانه شدید');
+
+  } catch (error) {
+    errorBox.textContent = error.message || 'نام کاربری یا رمز عبور اشتباه است';
+  } finally {
+    button.disabled = false;
+    button.textContent = 'ورود به سامانه';
+  }
 }
 
-async function openApplication() {
-    $('loginPage').classList.add('hidden');
-    $('appPage').classList.remove('hidden');
+async function logout() {
+  try {
+    await api('/api/logout', { method: 'POST' });
+  } catch (_) {}
 
-    $('sidebarName').textContent = currentUser.full_name;
-    $('sidebarRole').textContent =
-        currentUser.role === 'admin'
-            ? 'مدیر ترابری'
-            : 'کارشناس واحد';
+  clearToken();
+  currentUser = null;
 
-    $('userAvatar').textContent =
-        currentUser.full_name.charAt(0);
+  $('appPage').classList.add('hidden');
+  $('loginPage').classList.remove('hidden');
 
-    $('todayText').textContent =
-        new Intl.DateTimeFormat('fa-IR', {
-            dateStyle: 'full'
-        }).format(new Date());
+  $('password').value = '';
+  $('loginError').textContent = '';
 
-    if (currentUser.role === 'admin') {
-        $('adminNav').classList.remove('hidden');
-        $('expertNav').classList.add('hidden');
-
-        await loadUnits();
-        navigate('dashboard');
-
-    } else {
-        $('expertNav').classList.remove('hidden');
-        $('adminNav').classList.add('hidden');
-
-        $('expertUnitName').textContent =
-            currentUser.unit_name || 'واحد شما';
-
-        createRatings();
-        $('evalDate').value = dateISO();
-
-        navigate('evaluation');
-        await loadEvaluation();
-    }
+  showToast('از سامانه خارج شدید');
 }
 
-function logout(showMessage = true) {
-    const oldToken = token;
+async function checkExistingLogin() {
+  if (!getToken()) return;
 
-    token = '';
-    currentUser = null;
+  try {
+    const result = await api('/api/me');
+    currentUser = result.user || result;
 
-    sessionStorage.removeItem('sepid_token');
-
-    if (oldToken) {
-        fetch(API_URL + '/api/logout', {
-            method: 'POST',
-            headers: {
-                Authorization: 'Bearer ' + oldToken
-            }
-        }).catch(() => {});
-    }
-
-    $('appPage').classList.add('hidden');
-    $('loginPage').classList.remove('hidden');
-
-    $('username').value = '';
-    $('password').value = '';
-
-    if (showMessage) showToast('از حساب کاربری خارج شدید.');
+    showApplication();
+  } catch (_) {
+    clearToken();
+  }
 }
-
-$('logoutBtn').addEventListener('click', () => logout());
 
 /* =========================================
-   NAVIGATION
+   نمایش محیط سامانه
    ========================================= */
 
-function navigate(page) {
-    if (!titles[page]) return;
+function showApplication() {
+  $('loginPage').classList.add('hidden');
+  $('appPage').classList.remove('hidden');
 
-    if (currentUser.role === 'expert' &&
-        !['evaluation', 'history'].includes(page)) return;
+  $('currentUser').textContent =
+    currentUser?.full_name || currentUser?.username || 'کاربر';
 
-    if (currentUser.role === 'admin' &&
-        !['dashboard', 'reports', 'users', 'units'].includes(page)) return;
+  if (isAdmin()) {
+    $('adminSidebar').classList.remove('hidden');
+    $('expertSidebar').classList.add('hidden');
 
-    document.querySelectorAll('.page-section').forEach(section => {
-        section.classList.add('hidden');
-    });
+    showSection('adminDashboard');
+    loadAdminDashboard();
 
-    document.querySelectorAll('.nav-item').forEach(button => {
-        button.classList.toggle(
-            'active',
-            button.dataset.page === page
-        );
-    });
+  } else {
+    $('expertSidebar').classList.remove('hidden');
+    $('adminSidebar').classList.add('hidden');
 
-    $('page-' + page).classList.remove('hidden');
-    $('pageTitle').textContent = titles[page][0];
-    $('pageSubtitle').textContent = titles[page][1];
+    $('expertWelcome').textContent =
+      `خوش آمدید، ${currentUser?.full_name || ''}`;
 
-    if (page === 'dashboard') loadDashboard();
-    if (page === 'reports') loadReports();
-    if (page === 'users') loadUsers();
-    if (page === 'units') loadUnits();
-    if (page === 'history') loadHistory();
-    if (page === 'evaluation') loadEvaluation();
+    $('evaluationUnitName').value =
+      currentUser?.unit_name || 'واحد شما';
+
+    $('evaluationDate').value = todayISO();
+
+    buildCriteria();
+    loadExpertDashboard();
+  }
 }
 
-document.querySelectorAll('.nav-item').forEach(button => {
-    button.addEventListener('click', () => {
-        navigate(button.dataset.page);
-    });
-});
+function showSection(sectionId) {
+  document.querySelectorAll('.page-section').forEach(section => {
+    section.classList.add('hidden');
+  });
 
-document.querySelectorAll('[data-goto]').forEach(button => {
-    button.addEventListener('click', () => {
-        navigate(button.dataset.goto);
-    });
-});
+  const section = $(sectionId);
+  if (section) section.classList.remove('hidden');
+
+  document.querySelectorAll('.nav-btn').forEach(button => {
+    button.classList.toggle(
+      'active',
+      button.dataset.section === sectionId
+    );
+  });
+
+  if (sectionId === 'unitsSection') loadUnits();
+  if (sectionId === 'usersSection') {
+    loadUnits();
+    loadUsers();
+  }
+  if (sectionId === 'evaluationsSection') loadEvaluations();
+  if (sectionId === 'reportsSection') {}
+  if (sectionId === 'historySection') loadHistory();
+  if (sectionId === 'evaluationFormSection') loadCurrentEvaluation();
+}
 
 /* =========================================
-   UNITS
+   داشبورد مدیر
+   ========================================= */
+
+async function loadAdminDashboard() {
+  try {
+    const [unitsResult, usersResult, evaluationsResult] =
+      await Promise.all([
+        api('/api/admin/units'),
+        api('/api/admin/users'),
+        api('/api/admin/evaluations')
+      ]);
+
+    unitsCache = getArray(unitsResult, ['units']);
+    usersCache = getArray(usersResult, ['users']);
+    evaluationsCache = getArray(evaluationsResult, ['evaluations', 'data']);
+
+    $('statUnits').textContent = unitsCache.length;
+    $('statUsers').textContent = usersCache.length;
+    $('statEvaluations').textContent = evaluationsCache.length;
+
+    const scores = evaluationsCache
+      .map(item => Number(item.score_percent ?? item.average_score * 20))
+      .filter(value => Number.isFinite(value));
+
+    const average = scores.length
+      ? scores.reduce((sum, value) => sum + value, 0) / scores.length
+      : 0;
+
+    $('statAverage').textContent = `${average.toFixed(1)}٪`;
+
+    renderRecentEvaluations();
+
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+function renderRecentEvaluations() {
+  const container = $('recentEvaluations');
+
+  const items = [...evaluationsCache].slice(0, 8);
+
+  if (!items.length) {
+    container.innerHTML = '<div class="empty-state">هنوز ارزیابی ثبت نشده است.</div>';
+    return;
+  }
+
+  container.innerHTML = `
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>واحد</th>
+            <th>تاریخ</th>
+            <th>کارشناس</th>
+            <th>امتیاز</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${items.map(item => `
+            <tr>
+              <td>${escapeHTML(item.unit_name || '—')}</td>
+              <td>${formatDate(item.evaluation_date)}</td>
+              <td>${escapeHTML(item.expert_name || '—')}</td>
+              <td>${Number(item.score_percent || 0).toFixed(1)}٪</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+/* =========================================
+   مدیریت واحدها
    ========================================= */
 
 async function loadUnits() {
-    try {
-        const data = await api('/api/admin/units');
-        unitsCache = data.units || [];
+  try {
+    const result = await api('/api/admin/units');
+    unitsCache = getArray(result, ['units']);
 
-        $('statUnits').textContent = numberFa(
-            unitsCache.filter(u => u.active).length
-        );
+    renderUnits();
+    fillUnitSelect();
 
-        const options = unitsCache
-            .filter(u => u.active)
-            .map(u => `<option value="${u.id}">${safe(u.name)}</option>`)
-            .join('');
-
-        $('newUserUnit').innerHTML =
-            '<option value="">انتخاب واحد</option>' + options;
-
-        $('filterUnit').innerHTML =
-            '<option value="">همه واحدها</option>' + options;
-
-        $('unitsList').innerHTML = unitsCache.length
-            ? unitsCache.map(unit => `
-                <div class="unit-item">
-                    <strong>${safe(unit.name)}</strong>
-                    <span>${unit.active ? 'فعال' : 'غیرفعال'}</span>
-                </div>
-            `).join('')
-            : '<p class="muted">هنوز واحدی ثبت نشده است.</p>';
-
-    } catch (error) {
-        showToast(error.message, true);
-    }
+  } catch (error) {
+    showError(error.message);
+  }
 }
 
-$('unitForm').addEventListener('submit', async event => {
-    event.preventDefault();
+function renderUnits() {
+  const container = $('unitsList');
 
-    const name = $('newUnitName').value.trim();
-    if (!name) return;
+  if (!unitsCache.length) {
+    container.innerHTML = '<div class="empty-state">هنوز واحدی ثبت نشده است.</div>';
+    return;
+  }
 
-    try {
-        await api('/api/admin/units', {
-            method: 'POST',
-            body: JSON.stringify({ name })
-        });
-
-        $('newUnitName').value = '';
-        showToast('واحد جدید اضافه شد.');
-
-        await loadUnits();
-
-    } catch (error) {
-        showToast(error.message, true);
-    }
-});
-
-/* =========================================
-   ADMIN DASHBOARD
-   ========================================= */
-
-async function loadDashboard() {
-    try {
-        const today = dateISO();
-
-        const [reports, pending] = await Promise.all([
-            api(`/api/admin/evaluations?from=${today}&to=${today}`),
-            api(`/api/admin/pending?date=${today}`)
-        ]);
-
-        reportsCache = reports.evaluations || [];
-
-        $('statEvaluations').textContent =
-            numberFa(reportsCache.length);
-
-        $('statPending').textContent =
-            numberFa((pending.pending || []).length);
-
-        const average = reportsCache.length
-            ? reportsCache.reduce((sum, item) =>
-                sum + Number(item.score_percent), 0
-              ) / reportsCache.length
-            : 0;
-
-        $('statAverage').textContent =
-            numberFa(average.toFixed(1));
-
-        $('pendingList').innerHTML =
-            pending.pending.length
-                ? pending.pending.map(unit =>
-                    `<span class="pending-item">${safe(unit.name)} - ثبت نشده</span>`
-                  ).join('')
-                : '<span class="pending-item completed-item">تمام واحدها ارزیابی را ثبت کرده‌اند.</span>';
-
-        renderDashboardTable(reportsCache);
-
-    } catch (error) {
-        showToast(error.message, true);
-    }
-}
-
-function renderDashboardTable(items) {
-    $('dashboardTable').innerHTML = items.length
-        ? items.slice(0, 10).map(item => `
+  container.innerHTML = `
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>نام واحد</th>
+            <th>توضیحات</th>
+            <th>وضعیت</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${unitsCache.map(unit => `
             <tr>
-                <td>${displayDate(item.eval_date)}</td>
-                <td>${safe(item.unit_name)}</td>
-                <td>${numberFa(item.vehicle_count)}</td>
-                <td>${numberFa(item.average_score)}</td>
-                <td>${scoreBadge(item.score_percent)}</td>
-                <td>${safe(item.overall_status || '-')}</td>
+              <td>${escapeHTML(unit.name)}</td>
+              <td>${escapeHTML(unit.description || '—')}</td>
+              <td>${unit.is_active === 0 ? 'غیرفعال' : 'فعال'}</td>
             </tr>
-        `).join('')
-        : emptyRow(6);
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
 }
 
-$('refreshDashboard').addEventListener('click', loadDashboard);
+async function handleUnitSubmit(event) {
+  event.preventDefault();
 
-/* =========================================
-   REPORTS
-   ========================================= */
+  const name = $('unitName').value.trim();
+  const description = $('unitDescription').value.trim();
 
-async function loadReports() {
-    $('filterTo').value ||= dateISO();
-    $('filterFrom').value ||= dateISO().slice(0, 4) + '-01-01';
+  if (!name) return showError('نام واحد را وارد کنید');
 
-    await searchReports();
-}
-
-async function searchReports() {
-    try {
-        const from = $('filterFrom').value;
-        const to = $('filterTo').value;
-        const unit = $('filterUnit').value;
-
-        if (from && to && from > to) {
-            showToast('تاریخ شروع نباید بعد از تاریخ پایان باشد.', true);
-            return;
-        }
-
-        let query = `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
-
-        if (unit) query += `&unit_id=${encodeURIComponent(unit)}`;
-
-        const data = await api('/api/admin/evaluations' + query);
-
-        reportsCache = data.evaluations || [];
-        renderReports();
-
-    } catch (error) {
-        showToast(error.message, true);
-    }
-}
-
-function renderReports() {
-    $('reportsTable').innerHTML = reportsCache.length
-        ? reportsCache.map(item => `
-            <tr>
-                <td>${displayDate(item.eval_date)}</td>
-                <td>${safe(item.unit_name)}</td>
-                <td>${numberFa(item.vehicle_count)}</td>
-                <td>${item.driving}</td>
-                <td>${item.cooperation}</td>
-                <td>${item.punctuality}</td>
-                <td>${item.duties}</td>
-                <td>${item.quarantine}</td>
-                <td>${item.discipline}</td>
-                <td>${numberFa(item.average_score)}</td>
-                <td>${scoreBadge(item.score_percent)}</td>
-                <td>${item.has_problem ? 'دارد' : 'ندارد'}</td>
-                <td>
-                    <button class="btn outline detail-btn"
-                        data-id="${item.id}">جزئیات</button>
-                </td>
-            </tr>
-        `).join('')
-        : emptyRow(13);
-
-    document.querySelectorAll('.detail-btn').forEach(button => {
-        button.addEventListener('click', () => {
-            showDetails(Number(button.dataset.id));
-        });
+  try {
+    await api('/api/admin/units', {
+      method: 'POST',
+      body: JSON.stringify({ name, description })
     });
+
+    $('unitForm').reset();
+
+    showToast('واحد با موفقیت ثبت شد');
+
+    await loadUnits();
+    await loadAdminDashboard();
+
+  } catch (error) {
+    showError(error.message);
+  }
 }
 
-$('filterBtn').addEventListener('click', searchReports);
+function fillUnitSelect() {
+  const select = $('expertUnit');
+  if (!select) return;
 
-function showDetails(id) {
-    const item = reportsCache.find(row => row.id === id);
-    if (!item) return;
+  const oldValue = select.value;
 
-    $('modalContent').innerHTML = `
-        <div class="detail-grid">
-            <p><b>واحد:</b> ${safe(item.unit_name)}</p>
-            <p><b>تاریخ:</b> ${displayDate(item.eval_date)}</p>
-            <p><b>تعداد خودرو:</b> ${numberFa(item.vehicle_count)}</p>
-            <p><b>کارشناس:</b> ${safe(item.expert_name)}</p>
-            <p><b>میانگین:</b> ${numberFa(item.average_score)} از ۵</p>
-            <p><b>امتیاز:</b> ${numberFa(item.score_percent)} از ۱۰۰</p>
-        </div>
-        <hr>
-        ${criteria.map(c => `
-            <p><b>${c.title}:</b> ${item[c.key]} از ۵</p>
-        `).join('')}
-        <hr>
-        <p><b>وضعیت کلی:</b> ${safe(item.overall_status || '-')}</p>
-        <p><b>توضیحات کلی:</b> ${safe(item.general_comment || '-')}</p>
-        <hr>
-        <h4>موارد و مشکلات</h4>
-        <p><b>راننده:</b> ${safe(item.problem_driver || '-')}</p>
-        <p><b>خودرو:</b> ${safe(item.problem_vehicle || '-')}</p>
-        <p><b>شرح مشکل:</b> ${safe(item.problem_description || 'موردی ثبت نشده است.')}</p>
-    `;
+  select.innerHTML = '<option value="">انتخاب واحد</option>';
 
-    $('editModal').classList.remove('hidden');
+  unitsCache.forEach(unit => {
+    const option = document.createElement('option');
+    option.value = unit.id;
+    option.textContent = unit.name;
+    select.appendChild(option);
+  });
+
+  if (oldValue) select.value = oldValue;
 }
 
-$('closeModal').addEventListener('click', () => {
-    $('editModal').classList.add('hidden');
-});
-
-$('editModal').addEventListener('click', event => {
-    if (event.target === $('editModal')) {
-        $('editModal').classList.add('hidden');
-    }
-});
-
 /* =========================================
-   EXPORT
-   ========================================= */
-
-$('exportBtn').addEventListener('click', async () => {
-    try {
-        const from = $('filterFrom').value || '2000-01-01';
-        const to = $('filterTo').value || '2100-12-31';
-
-        const blob = await api(
-            `/api/admin/export?from=${from}&to=${to}`
-        );
-
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-
-        link.href = url;
-        link.download = `گزارش-ترابری-${from}-${to}.csv`;
-
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-
-        URL.revokeObjectURL(url);
-
-        showToast('فایل گزارش دریافت شد.');
-
-    } catch (error) {
-        showToast(error.message, true);
-    }
-});
-
-/* =========================================
-   USERS
+   مدیریت کارشناسان
    ========================================= */
 
 async function loadUsers() {
-    try {
-        const data = await api('/api/admin/users');
+  try {
+    const result = await api('/api/admin/users');
+    usersCache = getArray(result, ['users']);
 
-        $('usersTable').innerHTML = data.users.length
-            ? data.users.map(user => `
-                <tr>
-                    <td>${safe(user.full_name)}</td>
-                    <td>${safe(user.username)}</td>
-                    <td>${safe(user.unit_name || '-')}</td>
-                    <td>${user.active ? 'فعال' : 'غیرفعال'}</td>
-                    <td>
-                        <button class="btn ${user.active ? 'danger' : 'success'}"
-                            data-user-toggle="${user.id}"
-                            data-active="${user.active}">
-                            ${user.active ? 'غیرفعال کردن' : 'فعال کردن'}
-                        </button>
-                        <button class="btn outline"
-                            data-user-password="${user.id}">
-                            تغییر رمز
-                        </button>
-                    </td>
-                </tr>
-            `).join('')
-            : emptyRow(5);
+    renderUsers();
 
-        document.querySelectorAll('[data-user-toggle]').forEach(button => {
-            button.addEventListener('click', async () => {
-                const id = Number(button.dataset.userToggle);
-                const active = button.dataset.active !== '1';
-
-                try {
-                    await api(`/api/admin/users/${id}`, {
-                        method: 'PATCH',
-                        body: JSON.stringify({ active })
-                    });
-
-                    showToast('وضعیت حساب تغییر کرد.');
-                    loadUsers();
-
-                } catch (error) {
-                    showToast(error.message, true);
-                }
-            });
-        });
-
-        document.querySelectorAll('[data-user-password]').forEach(button => {
-            button.addEventListener('click', async () => {
-                const id = Number(button.dataset.userPassword);
-                const password = prompt('رمز جدید (حداقل ۱۰ کاراکتر):');
-
-                if (password === null) return;
-
-                if (password.length < 10) {
-                    showToast('رمز باید حداقل ۱۰ کاراکتر باشد.', true);
-                    return;
-                }
-
-                try {
-                    await api(`/api/admin/users/${id}`, {
-                        method: 'PATCH',
-                        body: JSON.stringify({ password })
-                    });
-
-                    showToast('رمز عبور تغییر کرد.');
-
-                } catch (error) {
-                    showToast(error.message, true);
-                }
-            });
-        });
-
-    } catch (error) {
-        showToast(error.message, true);
-    }
+  } catch (error) {
+    showError(error.message);
+  }
 }
 
-$('userForm').addEventListener('submit', async event => {
-    event.preventDefault();
+function renderUsers() {
+  const container = $('usersList');
 
-    try {
-        await api('/api/admin/users', {
-            method: 'POST',
-            body: JSON.stringify({
-                full_name: $('newFullName').value.trim(),
-                username: $('newUsername').value.trim(),
-                password: $('newPassword').value,
-                unit_id: Number($('newUserUnit').value)
-            })
-        });
+  if (!usersCache.length) {
+    container.innerHTML = '<div class="empty-state">هنوز کارشناس ثبت نشده است.</div>';
+    return;
+  }
 
-        $('userForm').reset();
+  container.innerHTML = `
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>نام کارشناس</th>
+            <th>نام کاربری</th>
+            <th>واحد</th>
+            <th>نقش</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${usersCache.map(user => `
+            <tr>
+              <td>${escapeHTML(user.full_name)}</td>
+              <td>${escapeHTML(user.username)}</td>
+              <td>${escapeHTML(user.unit_name || '—')}</td>
+              <td>${user.role === 'admin' ? 'مدیر' : 'کارشناس'}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
 
-        showToast('حساب کارشناس ایجاد شد.');
-        await loadUsers();
+async function handleUserSubmit(event) {
+  event.preventDefault();
 
-    } catch (error) {
-        showToast(error.message, true);
-    }
-});
+  const full_name = $('expertFullName').value.trim();
+  const username = $('expertUsername').value.trim();
+  const password = $('expertPassword').value;
+  const unit_id = Number($('expertUnit').value);
+
+  if (!full_name || !username || !password || !unit_id) {
+    return showError('تمام اطلاعات کارشناس را تکمیل کنید');
+  }
+
+  try {
+    await api('/api/admin/users', {
+      method: 'POST',
+      body: JSON.stringify({
+        full_name,
+        username,
+        password,
+        unit_id,
+        role: 'expert'
+      })
+    });
+
+    $('userForm').reset();
+
+    showToast('حساب کارشناس ساخته شد');
+
+    await loadUsers();
+    await loadAdminDashboard();
+
+  } catch (error) {
+    showError(error.message);
+  }
+}
 
 /* =========================================
-   EXPERT RATING FORM
+   ارزیابی های ثبت شده
    ========================================= */
 
-function createRatings() {
-    $('ratingsContainer').innerHTML = criteria.map(c => `
-        <div class="rating-row">
-            <div class="rating-name">${c.title}</div>
-            <div class="rating-buttons">
-                ${[1, 2, 3, 4, 5].map(n => `
-                    <button type="button"
-                        class="rating-btn"
-                        data-rating="${c.key}"
-                        data-value="${n}">${n}</button>
-                `).join('')}
-            </div>
-        </div>
-    `).join('');
+async function loadEvaluations() {
+  try {
+    const result = await api('/api/admin/evaluations');
+    evaluationsCache = getArray(result, ['evaluations', 'data']);
 
-    document.querySelectorAll('.rating-btn').forEach(button => {
-        button.addEventListener('click', () => {
-            const key = button.dataset.rating;
-            const value = Number(button.dataset.value);
+    renderEvaluations(evaluationsCache);
 
-            selectedRatings[key] = value;
-
-            document.querySelectorAll(
-                `[data-rating="${key}"]`
-            ).forEach(item => {
-                item.classList.toggle(
-                    'selected',
-                    Number(item.dataset.value) === value
-                );
-            });
-
-            calculateScore();
-        });
-    });
+  } catch (error) {
+    showError(error.message);
+  }
 }
 
-function calculateScore() {
-    const values = Object.values(selectedRatings);
-    const total = values.reduce((sum, n) => sum + n, 0);
-    const average = values.every(n => n > 0) ? total / 6 : 0;
+function renderEvaluations(items) {
+  const container = $('evaluationsList');
 
-    $('averageScore').textContent =
-        average ? average.toFixed(2) + ' از ۵' : '۰ از ۵';
+  if (!items.length) {
+    container.innerHTML = '<div class="empty-state">ارزیابی‌ای پیدا نشد.</div>';
+    return;
+  }
 
-    $('totalScore').textContent =
-        average ? ((total / 30) * 100).toFixed(1) + ' از ۱۰۰' : '۰ از ۱۰۰';
+  container.innerHTML = `
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>واحد</th>
+            <th>تاریخ</th>
+            <th>کارشناس</th>
+            <th>میانگین</th>
+            <th>امتیاز نهایی</th>
+            <th>توضیحات</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${items.map(item => `
+            <tr>
+              <td>${escapeHTML(item.unit_name || '—')}</td>
+              <td>${formatDate(item.evaluation_date)}</td>
+              <td>${escapeHTML(item.expert_name || '—')}</td>
+              <td>${Number(item.average_score || 0).toFixed(2)} از ۵</td>
+              <td>${Number(item.score_percent || 0).toFixed(1)}٪</td>
+              <td>${escapeHTML(item.comments || '—')}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
 }
 
-function setRatings(data) {
-    criteria.forEach(c => {
-        const value = Number(data?.[c.key] || 0);
-        selectedRatings[c.key] = value;
+function filterEvaluations() {
+  const date = $('evaluationFilterDate').value;
 
-        document.querySelectorAll(
-            `[data-rating="${c.key}"]`
-        ).forEach(button => {
-            button.classList.toggle(
-                'selected',
-                Number(button.dataset.value) === value
-            );
-        });
-    });
+  if (!date) {
+    renderEvaluations(evaluationsCache);
+    return;
+  }
 
-    calculateScore();
+  const filtered = evaluationsCache.filter(item =>
+    String(item.evaluation_date || '').slice(0, 10) === date
+  );
+
+  renderEvaluations(filtered);
 }
-
-$('evalDate').addEventListener('change', loadEvaluation);
-
-async function loadEvaluation() {
-    if (!currentUser || currentUser.role !== 'expert') return;
-
-    const date = $('evalDate').value || dateISO();
-
-    try {
-        const data = await api(
-            `/api/my/evaluation?date=${encodeURIComponent(date)}`
-        );
-
-        const item = data.evaluation;
-
-        $('evaluationForm').reset();
-
-        $('evalDate').value = date;
-        $('vehicleCount').value = item?.vehicle_count ?? 0;
-
-        setRatings(item || {});
-
-        $('generalComment').value = item?.general_comment || '';
-        $('hasProblem').checked = Boolean(item?.has_problem);
-
-        $('problemDriver').value = item?.problem_driver || '';
-        $('problemVehicle').value = item?.problem_vehicle || '';
-        $('problemDescription').value = item?.problem_description || '';
-
-        $('problemFields').classList.toggle(
-            'hidden',
-            !item?.has_problem
-        );
-
-        const statusRadio = document.querySelector(
-            `input[name="overallStatus"][value="${item?.overall_status || ''}"]`
-        );
-
-        if (statusRadio) statusRadio.checked = true;
-
-        $('evaluationState').textContent =
-            item ? 'ثبت شده - قابل اصلاح' : 'جدید';
-
-    } catch (error) {
-        showToast(error.message, true);
-    }
-}
-
-$('hasProblem').addEventListener('change', event => {
-    $('problemFields').classList.toggle(
-        'hidden',
-        !event.target.checked
-    );
-});
-
-$('evaluationForm').addEventListener('submit', async event => {
-    event.preventDefault();
-
-    if (Object.values(selectedRatings).some(n => n < 1 || n > 5)) {
-        showToast('لطفاً به تمام شش معیار امتیاز دهید.', true);
-        return;
-    }
-
-    if ($('hasProblem').checked &&
-        !$('problemDescription').value.trim()) {
-        showToast('شرح مشکل را وارد کنید.', true);
-        return;
-    }
-
-    const status = document.querySelector(
-        'input[name="overallStatus"]:checked'
-    );
-
-    const payload = {
-        eval_date: $('evalDate').value,
-        vehicle_count: Number($('vehicleCount').value),
-
-        ...selectedRatings,
-
-        overall_status: status?.value || '',
-        general_comment: $('generalComment').value.trim(),
-
-        has_problem: $('hasProblem').checked,
-        problem_driver: $('problemDriver').value.trim(),
-        problem_vehicle: $('problemVehicle').value.trim(),
-        problem_description: $('problemDescription').value.trim()
-    };
-
-    const button = event.submitter;
-    button.disabled = true;
-    button.textContent = 'در حال ثبت اطلاعات...';
-
-    try {
-        const result = await api('/api/evaluations', {
-            method: 'POST',
-            body: JSON.stringify(payload)
-        });
-
-        showToast(result.message);
-
-        $('evaluationState').textContent = 'ثبت شده';
-
-    } catch (error) {
-        showToast(error.message, true);
-    } finally {
-        button.disabled = false;
-        button.textContent = 'ثبت نهایی ارزیابی روزانه';
-    }
-});
 
 /* =========================================
-   EXPERT HISTORY
+   خروجی گزارش
+   ========================================= */
+
+async function exportReport() {
+  try {
+    const response = await fetch(API_URL + '/api/admin/export', {
+      headers: {
+        Authorization: `Bearer ${getToken()}`
+      }
+    });
+
+    if (!response.ok) {
+      throw new Error('دریافت گزارش با خطا مواجه شد');
+    }
+
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `transport-evaluations-${todayISO()}.csv`;
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    URL.revokeObjectURL(url);
+
+    showToast('گزارش دریافت شد');
+
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+/* =========================================
+   ساخت معیارهای ارزیابی
+   ========================================= */
+
+function buildCriteria() {
+  const container = $('criteriaContainer');
+  if (!container) return;
+
+  container.innerHTML = criteria.map((item, index) => `
+    <div class="criteria-item">
+      <h4>${index + 1}. ${item.title}</h4>
+      <div class="rating-options">
+        ${[1, 2, 3, 4, 5].map(score => `
+          <label>
+            <input type="radio"
+              name="${item.key}"
+              value="${score}">
+            ${score}
+          </label>
+        `).join('')}
+      </div>
+    </div>
+  `).join('');
+
+  container.querySelectorAll('input[type="radio"]').forEach(input => {
+    input.addEventListener('change', updateScorePreview);
+  });
+
+  updateScorePreview();
+}
+
+function updateScorePreview() {
+  const scores = criteria.map(item => {
+    const selected = document.querySelector(
+      `input[name="${item.key}"]:checked`
+    );
+
+    return selected ? Number(selected.value) : null;
+  });
+
+  const valid = scores.filter(score => score !== null);
+
+  const average = valid.length
+    ? valid.reduce((sum, score) => sum + score, 0) / valid.length
+    : 0;
+
+  const percent = average * 20;
+
+  $('scorePreview').textContent = `${percent.toFixed(1)}٪`;
+}
+
+/* =========================================
+   ثبت مشکلات
+   ========================================= */
+
+function addIssue() {
+  issueCounter++;
+
+  const id = issueCounter;
+  const container = $('issuesContainer');
+
+  const div = document.createElement('div');
+  div.className = 'issue-item';
+  div.dataset.issueId = id;
+
+  div.innerHTML = `
+    <div class="issue-grid">
+      <input type="text" class="issue-driver"
+        placeholder="نام راننده (اختیاری)">
+
+      <input type="text" class="issue-plate"
+        placeholder="پلاک خودرو (اختیاری)">
+
+      <textarea class="issue-description" rows="3"
+        placeholder="شرح مشکل یا مورد مشاهده‌شده"></textarea>
+    </div>
+
+    <button type="button" class="remove-issue">
+      حذف این مورد
+    </button>
+  `;
+
+  div.querySelector('.remove-issue').addEventListener('click', () => {
+    div.remove();
+  });
+
+  container.appendChild(div);
+}
+
+function collectIssues() {
+  return [...document.querySelectorAll('.issue-item')].map(item => ({
+    driver_name: item.querySelector('.issue-driver').value.trim(),
+    vehicle_plate: item.querySelector('.issue-plate').value.trim(),
+    description: item.querySelector('.issue-description').value.trim()
+  })).filter(item =>
+    item.driver_name || item.vehicle_plate || item.description
+  );
+}
+
+/* =========================================
+   دریافت ارزیابی فعلی کارشناس
+   ========================================= */
+
+async function loadCurrentEvaluation() {
+  const date = $('evaluationDate').value || todayISO();
+
+  try {
+    const result = await api(
+      `/api/my/evaluation?date=${encodeURIComponent(date)}`
+    );
+
+    const evaluation = result.evaluation || result.data || result;
+
+    if (!evaluation || !evaluation.id) return;
+
+    criteria.forEach(item => {
+      const score = evaluation[item.key];
+
+      if (score !== undefined && score !== null) {
+        const radio = document.querySelector(
+          `input[name="${item.key}"][value="${Number(score)}"]`
+        );
+
+        if (radio) radio.checked = true;
+      }
+    });
+
+    $('generalComment').value = evaluation.comments || '';
+
+    updateScorePreview();
+
+    showToast('ارزیابی قبلی این تاریخ بارگذاری شد');
+
+  } catch (error) {
+    console.error('Load evaluation:', error);
+  }
+}
+
+/* =========================================
+   ارسال ارزیابی
+   ========================================= */
+
+async function handleEvaluationSubmit(event) {
+  event.preventDefault();
+
+  const evaluation_date = $('evaluationDate').value;
+
+  if (!evaluation_date) {
+    return showError('تاریخ ارزیابی را انتخاب کنید');
+  }
+
+  const payload = {
+    evaluation_date,
+    comments: $('generalComment').value.trim(),
+    issues: collectIssues()
+  };
+
+  for (const item of criteria) {
+    const selected = document.querySelector(
+      `input[name="${item.key}"]:checked`
+    );
+
+    if (!selected) {
+      return showError('لطفاً به تمام معیارهای ارزیابی امتیاز بدهید');
+    }
+
+    payload[item.key] = Number(selected.value);
+  }
+
+  const button = $('submitEvaluationBtn');
+  button.disabled = true;
+  button.textContent = 'در حال ثبت...';
+
+  try {
+    const result = await api('/api/evaluations', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+
+    if (!result.success) {
+      throw new Error(result.error || 'ثبت ارزیابی انجام نشد');
+    }
+
+    showToast('ارزیابی با موفقیت ثبت شد');
+
+    await loadExpertDashboard();
+    await loadHistory();
+
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'ثبت نهایی ارزیابی';
+  }
+}
+
+/* =========================================
+   داشبورد کارشناس
+   ========================================= */
+
+async function loadExpertDashboard() {
+  try {
+    const result = await api(
+      `/api/my/evaluation?date=${encodeURIComponent(todayISO())}`
+    );
+
+    const evaluation = result.evaluation || result.data || result;
+
+    if (evaluation && evaluation.id) {
+      $('todayStatus').innerHTML = `
+        <p>ارزیابی امروز ثبت شده است.</p>
+        <strong>${Number(evaluation.score_percent || 0).toFixed(1)}٪</strong>
+      `;
+    } else {
+      $('todayStatus').textContent = 'برای امروز هنوز ارزیابی ثبت نشده است.';
+    }
+
+  } catch (error) {
+    $('todayStatus').textContent = 'اطلاعات قابل دریافت نیست.';
+  }
+}
+
+/* =========================================
+   سوابق کارشناس
    ========================================= */
 
 async function loadHistory() {
-    try {
-        const data = await api('/api/my/history');
+  try {
+    const result = await api('/api/my/history');
+    const items = getArray(result, ['evaluations', 'history', 'data']);
 
-        const items = data.evaluations || [];
+    const container = $('expertHistory');
 
-        $('historyTable').innerHTML = items.length
-            ? items.map(item => `
-                <tr>
-                    <td>${displayDate(item.eval_date)}</td>
-                    <td>${numberFa(item.vehicle_count)}</td>
-                    <td>${numberFa(item.average_score)}</td>
-                    <td>${scoreBadge(item.score_percent)}</td>
-                    <td>${safe(item.overall_status || '-')}</td>
-                    <td>${item.has_problem ? 'دارد' : 'ندارد'}</td>
-                </tr>
-            `).join('')
-            : emptyRow(6);
-
-    } catch (error) {
-        showToast(error.message, true);
+    if (!items.length) {
+      container.innerHTML = '<div class="empty-state">هنوز سابقه‌ای ثبت نشده است.</div>';
+      return;
     }
+
+    container.innerHTML = `
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>تاریخ</th>
+              <th>میانگین امتیاز</th>
+              <th>امتیاز نهایی</th>
+              <th>توضیحات</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${items.map(item => `
+              <tr>
+                <td>${formatDate(item.evaluation_date)}</td>
+                <td>${Number(item.average_score || 0).toFixed(2)} از ۵</td>
+                <td>${Number(item.score_percent || 0).toFixed(1)}٪</td>
+                <td>${escapeHTML(item.comments || '—')}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+  } catch (error) {
+    showError(error.message);
+  }
 }
 
 /* =========================================
-   STARTUP
+   اتصال رویدادها
    ========================================= */
 
-async function startApp() {
-    $('todayText').textContent =
-        new Intl.DateTimeFormat('fa-IR', {
-            dateStyle: 'full'
-        }).format(new Date());
+document.addEventListener('DOMContentLoaded', () => {
 
-    await restoreSession();
-}
+  $('loginForm').addEventListener('submit', handleLogin);
+  $('logoutBtn').addEventListener('click', logout);
 
-startApp();
+  $('unitForm').addEventListener('submit', handleUnitSubmit);
+  $('userForm').addEventListener('submit', handleUserSubmit);
+
+  $('evaluationForm').addEventListener('submit', handleEvaluationSubmit);
+
+  $('addIssueBtn').addEventListener('click', addIssue);
+
+  $('exportBtn').addEventListener('click', exportReport);
+
+  $('filterEvaluationsBtn').addEventListener('click', filterEvaluations);
+
+  $('resetEvaluationsBtn').addEventListener('click', () => {
+    $('evaluationFilterDate').value = '';
+    renderEvaluations(evaluationsCache);
+  });
+
+  $('goToEvaluationBtn').addEventListener('click', () => {
+    showSection('evaluationFormSection');
+  });
+
+  document.querySelectorAll('.nav-btn').forEach(button => {
+    button.addEventListener('click', () => {
+      showSection(button.dataset.section);
+    });
+  });
+
+  $('evaluationDate').addEventListener('change', () => {
+    criteria.forEach(item => {
+      document.querySelectorAll(`input[name="${item.key}"]`)
+        .forEach(input => input.checked = false);
+    });
+
+    $('generalComment').value = '';
+    $('issuesContainer').innerHTML = '';
+
+    updateScorePreview();
+    loadCurrentEvaluation();
+  });
+
+  checkExistingLogin();
+});
