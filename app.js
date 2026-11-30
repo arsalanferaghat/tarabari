@@ -329,14 +329,17 @@ async function checkExistingLogin() {
    NAVIGATION
    ===================================================== */
 
+
 function showSection(sectionId) {
-  document.querySelectorAll('.content-section').forEach(section => {
+  document.querySelectorAll('.page-section').forEach(section => {
+    section.classList.add('hidden');
     section.style.display = 'none';
   });
 
   const target = $(sectionId);
 
   if (target) {
+    target.classList.remove('hidden');
     target.style.display = '';
   }
 
@@ -358,6 +361,7 @@ function showSection(sectionId) {
 
   loadSection(sectionId);
 }
+
 
 async function loadSection(sectionId) {
   if (sectionPromises[sectionId]) {
