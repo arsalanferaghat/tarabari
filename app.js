@@ -1397,6 +1397,10 @@ document.addEventListener('DOMContentLoaded', () => {
   $('logoutBtn')?.addEventListener('click', logout);
 
   $('unitForm')?.addEventListener('submit', handleUnitSubmit);
+   // جستجوی لحظه‌ای واحدها
+$('unitSearch')?.addEventListener('input', () => {
+  renderUnits();
+});
   $('userForm')?.addEventListener('submit', handleUserSubmit);
 
   $('evaluationForm')?.addEventListener('submit', handleEvaluationSubmit);
