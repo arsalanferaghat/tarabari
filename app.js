@@ -142,6 +142,15 @@ function isAdmin() {
     currentUser?.is_admin === true;
 }
 
+function normalizeName(value) {
+  return String(value ?? '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/ي/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .toLocaleLowerCase('fa');
+}
+
 /* =========================================
    ورود و خروج
    ========================================= */
@@ -270,12 +279,13 @@ function showSection(sectionId) {
   });
 
   if (sectionId === 'unitsSection') loadUnits();
+
   if (sectionId === 'usersSection') {
     loadUnits();
     loadUsers();
   }
+
   if (sectionId === 'evaluationsSection') loadEvaluations();
-  if (sectionId === 'reportsSection') {}
   if (sectionId === 'historySection') loadHistory();
   if (sectionId === 'evaluationFormSection') loadCurrentEvaluation();
 }
@@ -297,9 +307,18 @@ async function loadAdminDashboard() {
     usersCache = getArray(usersResult, ['users']);
     evaluationsCache = getArray(evaluationsResult, ['evaluations', 'data']);
 
-    $('statUnits').textContent = unitsCache.length;
-    $('statUsers').textContent = usersCache.length;
-    $('statEvaluations').textContent = evaluationsCache.length;
+    if ($('statUnits')) {
+      $('statUnits').textContent =
+        unitsCache.filter(unit => Number(unit.active) !== 0).length;
+    }
+
+    if ($('statUsers')) {
+      $('statUsers').textContent = usersCache.length;
+    }
+
+    if ($('statEvaluations')) {
+      $('statEvaluations').textContent = evaluationsCache.length;
+    }
 
     const scores = evaluationsCache
       .map(item => Number(item.score_percent ?? item.average_score * 20))
@@ -309,7 +328,9 @@ async function loadAdminDashboard() {
       ? scores.reduce((sum, value) => sum + value, 0) / scores.length
       : 0;
 
-    $('statAverage').textContent = `${average.toFixed(1)}٪`;
+    if ($('statAverage')) {
+      $('statAverage').textContent = `${average.toFixed(1)}٪`;
+    }
 
     renderRecentEvaluations();
 
@@ -320,11 +341,13 @@ async function loadAdminDashboard() {
 
 function renderRecentEvaluations() {
   const container = $('recentEvaluations');
+  if (!container) return;
 
   const items = [...evaluationsCache].slice(0, 8);
 
   if (!items.length) {
-    container.innerHTML = '<div class="empty-state">هنوز ارزیابی ثبت نشده است.</div>';
+    container.innerHTML =
+      '<div class="empty-state">هنوز ارزیابی ثبت نشده است.</div>';
     return;
   }
 
@@ -361,6 +384,7 @@ function renderRecentEvaluations() {
 async function loadUnits() {
   try {
     const result = await api('/api/admin/units');
+
     unitsCache = getArray(result, ['units']);
 
     renderUnits();
@@ -373,9 +397,11 @@ async function loadUnits() {
 
 function renderUnits() {
   const container = $('unitsList');
+  if (!container) return;
 
   if (!unitsCache.length) {
-    container.innerHTML = '<div class="empty-state">هنوز واحدی ثبت نشده است.</div>';
+    container.innerHTML =
+      '<div class="empty-state">هنوز واحدی ثبت نشده است.</div>';
     return;
   }
 
@@ -385,31 +411,99 @@ function renderUnits() {
         <thead>
           <tr>
             <th>نام واحد</th>
-            <th>توضیحات</th>
             <th>وضعیت</th>
+            <th>عملیات</th>
           </tr>
         </thead>
         <tbody>
-          ${unitsCache.map(unit => `
-            <tr>
-              <td>${escapeHTML(unit.name)}</td>
-              <td>${escapeHTML(unit.description || '—')}</td>
-              <td>${unit.is_active === 0 ? 'غیرفعال' : 'فعال'}</td>
-            </tr>
-          `).join('')}
+          ${unitsCache.map(unit => {
+            const active = Number(unit.active) !== 0;
+
+            return `
+              <tr>
+                <td>${escapeHTML(unit.name)}</td>
+                <td>
+                  <span class="${active ? 'status-active' : 'status-inactive'}">
+                    ${active ? 'فعال' : 'غیرفعال'}
+                  </span>
+                </td>
+                <td>
+                  <button
+                    type="button"
+                    class="delete-unit-btn"
+                    data-unit-id="${Number(unit.id)}"
+                    data-unit-name="${escapeHTML(unit.name)}"
+                    style="
+                      background:#b83232;
+                      color:white;
+                      border:0;
+                      border-radius:7px;
+                      padding:7px 13px;
+                      cursor:pointer;
+                    ">
+                    حذف
+                  </button>
+                </td>
+              </tr>
+            `;
+          }).join('')}
         </tbody>
       </table>
     </div>
   `;
+
+  container.querySelectorAll('.delete-unit-btn').forEach(button => {
+    button.addEventListener('click', () => {
+      deleteUnit(
+        Number(button.dataset.unitId),
+        button.dataset.unitName
+      );
+    });
+  });
 }
+
+/* حذف واحد */
+
+async function deleteUnit(id, name) {
+  if (!id) return;
+
+  const confirmed = confirm(
+    `آیا از حذف واحد «${name}» مطمئن هستید؟\n\n` +
+    'اگر کارشناس یا سابقه ارزیابی داشته باشد، سرور اجازه حذف نخواهد داد.'
+  );
+
+  if (!confirmed) return;
+
+  try {
+    await api('/api/admin/units', {
+      method: 'DELETE',
+      body: JSON.stringify({ id })
+    });
+
+    showToast('واحد با موفقیت حذف شد');
+
+    await loadUnits();
+    await loadAdminDashboard();
+
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+/* ثبت واحد جدید */
 
 async function handleUnitSubmit(event) {
   event.preventDefault();
 
-  const name = $('unitName').value.trim();
-  const description = $('unitDescription').value.trim();
+  const nameInput = $('unitName') || $('newUnitName');
+  const descriptionInput = $('unitDescription');
 
-  if (!name) return showError('نام واحد را وارد کنید');
+  const name = nameInput?.value.trim() || '';
+  const description = descriptionInput?.value.trim() || '';
+
+  if (!name) {
+    return showError('نام واحد را وارد کنید');
+  }
 
   try {
     await api('/api/admin/units', {
@@ -417,7 +511,7 @@ async function handleUnitSubmit(event) {
       body: JSON.stringify({ name, description })
     });
 
-    $('unitForm').reset();
+    $('unitForm')?.reset();
 
     showToast('واحد با موفقیت ثبت شد');
 
@@ -429,6 +523,253 @@ async function handleUnitSubmit(event) {
   }
 }
 
+/* =========================================
+   ورود گروهی واحدها از Excel و CSV
+   ========================================= */
+
+function parseCSV(text) {
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let insideQuotes = false;
+
+  text = text.replace(/^\uFEFF/, '');
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    const next = text[i + 1];
+
+    if (char === '"' && insideQuotes && next === '"') {
+      cell += '"';
+      i++;
+    } else if (char === '"') {
+      insideQuotes = !insideQuotes;
+    } else if ((char === ',' || char === ';' || char === '\t') && !insideQuotes) {
+      row.push(cell);
+      cell = '';
+    } else if ((char === '\n' || char === '\r') && !insideQuotes) {
+      if (char === '\r' && next === '\n') i++;
+
+      row.push(cell);
+
+      if (row.some(value => String(value).trim() !== '')) {
+        rows.push(row);
+      }
+
+      row = [];
+      cell = '';
+    } else {
+      cell += char;
+    }
+  }
+
+  row.push(cell);
+
+  if (row.some(value => String(value).trim() !== '')) {
+    rows.push(row);
+  }
+
+  return rows;
+}
+
+function extractUnitNames(rows) {
+  if (!Array.isArray(rows)) return [];
+
+  const names = [];
+
+  rows.forEach((row, index) => {
+    let value = Array.isArray(row) ? row[0] : row;
+
+    value = String(value ?? '').trim();
+
+    if (!value) return;
+
+    if (index === 0) {
+      const header = normalizeName(value);
+
+      if (
+        header.includes('نام واحد') ||
+        header === 'واحد' ||
+        header === 'نام' ||
+        header === 'name' ||
+        header === 'unit'
+      ) {
+        return;
+      }
+    }
+
+    names.push(value);
+  });
+
+  return names;
+}
+
+async function readUnitsFile(file) {
+  if (!file) {
+    throw new Error('ابتدا فایل را انتخاب کنید.');
+  }
+
+  const extension = file.name.split('.').pop().toLowerCase();
+
+  if (extension === 'csv' || extension === 'txt') {
+    const text = await file.text();
+    return extractUnitNames(parseCSV(text));
+  }
+
+  if (extension === 'xlsx' || extension === 'xls') {
+    if (typeof XLSX === 'undefined') {
+      throw new Error(
+        'کتابخانه خواندن Excel بارگذاری نشده است. اتصال اینترنت را بررسی و صفحه را دوباره بارگذاری کنید.'
+      );
+    }
+
+    const buffer = await file.arrayBuffer();
+
+    const workbook = XLSX.read(buffer, {
+      type: 'array'
+    });
+
+    if (!workbook.SheetNames.length) {
+      throw new Error('فایل Excel فاقد برگه است.');
+    }
+
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+
+    const rows = XLSX.utils.sheet_to_json(sheet, {
+      header: 1,
+      defval: '',
+      raw: false
+    });
+
+    return extractUnitNames(rows);
+  }
+
+  throw new Error('فرمت فایل پشتیبانی نمی‌شود. Excel یا CSV انتخاب کنید.');
+}
+
+async function importUnitsFromFile() {
+  const fileInput = $('unitsFile') || $('unitImportFile');
+  const statusBox = $('unitsImportStatus') || $('unitImportStatus');
+  const importButton = $('importUnitsBtn') || $('importUnitsButton');
+
+  const file = fileInput?.files?.[0];
+
+  if (!file) {
+    return showError('ابتدا فایل Excel یا CSV را انتخاب کنید.');
+  }
+
+  try {
+    if (importButton) {
+      importButton.disabled = true;
+      importButton.textContent = 'در حال بررسی فایل...';
+    }
+
+    if (statusBox) {
+      statusBox.textContent = 'در حال خواندن فایل...';
+    }
+
+    const names = await readUnitsFile(file);
+
+    if (!names.length) {
+      throw new Error('هیچ نام واحدی در ستون اول فایل پیدا نشد.');
+    }
+
+    const uniqueNames = [];
+    const seen = new Set();
+
+    let duplicateInFile = 0;
+    let emptyCount = 0;
+
+    for (const rawName of names) {
+      const name = String(rawName || '').trim().replace(/\s+/g, ' ');
+
+      if (!name) {
+        emptyCount++;
+        continue;
+      }
+
+      const key = normalizeName(name);
+
+      if (seen.has(key)) {
+        duplicateInFile++;
+        continue;
+      }
+
+      seen.add(key);
+      uniqueNames.push(name);
+    }
+
+    if (!uniqueNames.length) {
+      throw new Error('نام واحد معتبر برای ثبت وجود ندارد.');
+    }
+
+    if (statusBox) {
+      statusBox.textContent =
+        `تعداد ${uniqueNames.length} واحد یکتا شناسایی شد؛ در حال ارسال...`;
+    }
+
+    let totalInserted = 0;
+    let totalDuplicates = duplicateInFile;
+    let totalSkipped = emptyCount;
+
+    // ارسال در بسته‌های ۱۰۰ تایی
+    const chunkSize = 100;
+
+    for (let i = 0; i < uniqueNames.length; i += chunkSize) {
+      const chunk = uniqueNames.slice(i, i + chunkSize);
+
+      const result = await api('/api/admin/units/import', {
+        method: 'POST',
+        body: JSON.stringify({
+          units: chunk
+        })
+      });
+
+      totalInserted += Number(result.inserted || 0);
+      totalDuplicates += Number(result.duplicates || 0);
+      totalSkipped += Number(result.skipped || 0);
+
+      if (statusBox) {
+        statusBox.textContent =
+          `در حال ثبت: ${Math.min(i + chunk.length, uniqueNames.length)} از ${uniqueNames.length}`;
+      }
+    }
+
+    await loadUnits();
+    await loadAdminDashboard();
+
+    const message =
+      `ورود گروهی انجام شد. ثبت‌شده: ${totalInserted} | تکراری: ${totalDuplicates} | خالی: ${totalSkipped}`;
+
+    if (statusBox) {
+      statusBox.textContent = message;
+    }
+
+    showToast(message);
+
+    if (fileInput) {
+      fileInput.value = '';
+    }
+
+  } catch (error) {
+    if (statusBox) {
+      statusBox.textContent = error.message;
+    }
+
+    showError(error.message);
+
+  } finally {
+    if (importButton) {
+      importButton.disabled = false;
+      importButton.textContent = 'ورود واحدها از فایل';
+    }
+  }
+}
+
+/* =========================================
+   انتخاب واحد کارشناس
+   ========================================= */
+
 function fillUnitSelect() {
   const select = $('expertUnit');
   if (!select) return;
@@ -437,12 +778,14 @@ function fillUnitSelect() {
 
   select.innerHTML = '<option value="">انتخاب واحد</option>';
 
-  unitsCache.forEach(unit => {
-    const option = document.createElement('option');
-    option.value = unit.id;
-    option.textContent = unit.name;
-    select.appendChild(option);
-  });
+  unitsCache
+    .filter(unit => Number(unit.active) !== 0)
+    .forEach(unit => {
+      const option = document.createElement('option');
+      option.value = unit.id;
+      option.textContent = unit.name;
+      select.appendChild(option);
+    });
 
   if (oldValue) select.value = oldValue;
 }
@@ -465,9 +808,11 @@ async function loadUsers() {
 
 function renderUsers() {
   const container = $('usersList');
+  if (!container) return;
 
   if (!usersCache.length) {
-    container.innerHTML = '<div class="empty-state">هنوز کارشناس ثبت نشده است.</div>';
+    container.innerHTML =
+      '<div class="empty-state">هنوز کارشناس ثبت نشده است.</div>';
     return;
   }
 
@@ -540,6 +885,7 @@ async function handleUserSubmit(event) {
 async function loadEvaluations() {
   try {
     const result = await api('/api/admin/evaluations');
+
     evaluationsCache = getArray(result, ['evaluations', 'data']);
 
     renderEvaluations(evaluationsCache);
@@ -551,9 +897,11 @@ async function loadEvaluations() {
 
 function renderEvaluations(items) {
   const container = $('evaluationsList');
+  if (!container) return;
 
   if (!items.length) {
-    container.innerHTML = '<div class="empty-state">ارزیابی‌ای پیدا نشد.</div>';
+    container.innerHTML =
+      '<div class="empty-state">ارزیابی‌ای پیدا نشد.</div>';
     return;
   }
 
@@ -588,7 +936,7 @@ function renderEvaluations(items) {
 }
 
 function filterEvaluations() {
-  const date = $('evaluationFilterDate').value;
+  const date = $('evaluationFilterDate')?.value;
 
   if (!date) {
     renderEvaluations(evaluationsCache);
@@ -686,7 +1034,9 @@ function updateScorePreview() {
 
   const percent = average * 20;
 
-  $('scorePreview').textContent = `${percent.toFixed(1)}٪`;
+  if ($('scorePreview')) {
+    $('scorePreview').textContent = `${percent.toFixed(1)}٪`;
+  }
 }
 
 /* =========================================
@@ -698,6 +1048,8 @@ function addIssue() {
 
   const id = issueCounter;
   const container = $('issuesContainer');
+
+  if (!container) return;
 
   const div = document.createElement('div');
   div.className = 'issue-item';
@@ -742,7 +1094,7 @@ function collectIssues() {
    ========================================= */
 
 async function loadCurrentEvaluation() {
-  const date = $('evaluationDate').value || todayISO();
+  const date = $('evaluationDate')?.value || todayISO();
 
   try {
     const result = await api(
@@ -765,7 +1117,9 @@ async function loadCurrentEvaluation() {
       }
     });
 
-    $('generalComment').value = evaluation.comments || '';
+    if ($('generalComment')) {
+      $('generalComment').value = evaluation.comments || '';
+    }
 
     updateScorePreview();
 
@@ -852,7 +1206,8 @@ async function loadExpertDashboard() {
         <strong>${Number(evaluation.score_percent || 0).toFixed(1)}٪</strong>
       `;
     } else {
-      $('todayStatus').textContent = 'برای امروز هنوز ارزیابی ثبت نشده است.';
+      $('todayStatus').textContent =
+        'برای امروز هنوز ارزیابی ثبت نشده است.';
     }
 
   } catch (error) {
@@ -870,9 +1225,11 @@ async function loadHistory() {
     const items = getArray(result, ['evaluations', 'history', 'data']);
 
     const container = $('expertHistory');
+    if (!container) return;
 
     if (!items.length) {
-      container.innerHTML = '<div class="empty-state">هنوز سابقه‌ای ثبت نشده است.</div>';
+      container.innerHTML =
+        '<div class="empty-state">هنوز سابقه‌ای ثبت نشده است.</div>';
       return;
     }
 
@@ -912,27 +1269,45 @@ async function loadHistory() {
 
 document.addEventListener('DOMContentLoaded', () => {
 
-  $('loginForm').addEventListener('submit', handleLogin);
-  $('logoutBtn').addEventListener('click', logout);
+  $('loginForm')?.addEventListener('submit', handleLogin);
+  $('logoutBtn')?.addEventListener('click', logout);
 
-  $('unitForm').addEventListener('submit', handleUnitSubmit);
-  $('userForm').addEventListener('submit', handleUserSubmit);
+  $('unitForm')?.addEventListener('submit', handleUnitSubmit);
+  $('userForm')?.addEventListener('submit', handleUserSubmit);
 
-  $('evaluationForm').addEventListener('submit', handleEvaluationSubmit);
+  $('evaluationForm')?.addEventListener('submit', handleEvaluationSubmit);
 
-  $('addIssueBtn').addEventListener('click', addIssue);
+  $('addIssueBtn')?.addEventListener('click', addIssue);
 
-  $('exportBtn').addEventListener('click', exportReport);
+  $('exportBtn')?.addEventListener('click', exportReport);
 
-  $('filterEvaluationsBtn').addEventListener('click', filterEvaluations);
+  $('filterEvaluationsBtn')?.addEventListener('click', filterEvaluations);
 
-  $('resetEvaluationsBtn').addEventListener('click', () => {
-    $('evaluationFilterDate').value = '';
+  $('resetEvaluationsBtn')?.addEventListener('click', () => {
+    if ($('evaluationFilterDate')) {
+      $('evaluationFilterDate').value = '';
+    }
+
     renderEvaluations(evaluationsCache);
   });
 
-  $('goToEvaluationBtn').addEventListener('click', () => {
+  $('goToEvaluationBtn')?.addEventListener('click', () => {
     showSection('evaluationFormSection');
+  });
+
+  // دکمه ورود گروهی
+  $('importUnitsBtn')?.addEventListener('click', importUnitsFromFile);
+  $('importUnitsButton')?.addEventListener('click', importUnitsFromFile);
+
+  // امکان انتخاب فایل و نمایش نام آن
+  const unitsFileInput = $('unitsFile') || $('unitImportFile');
+
+  unitsFileInput?.addEventListener('change', () => {
+    const statusBox = $('unitsImportStatus') || $('unitImportStatus');
+
+    if (statusBox) {
+      statusBox.textContent = unitsFileInput.files?.[0]?.name || '';
+    }
   });
 
   document.querySelectorAll('.nav-btn').forEach(button => {
@@ -941,14 +1316,19 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  $('evaluationDate').addEventListener('change', () => {
+  $('evaluationDate')?.addEventListener('change', () => {
     criteria.forEach(item => {
       document.querySelectorAll(`input[name="${item.key}"]`)
         .forEach(input => input.checked = false);
     });
 
-    $('generalComment').value = '';
-    $('issuesContainer').innerHTML = '';
+    if ($('generalComment')) {
+      $('generalComment').value = '';
+    }
+
+    if ($('issuesContainer')) {
+      $('issuesContainer').innerHTML = '';
+    }
 
     updateScorePreview();
     loadCurrentEvaluation();
