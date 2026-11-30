@@ -1,0 +1,460 @@
+
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#ffffff">
+    <title>سامانه ارزیابی ترابری سپیدماکیان</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+
+<div id="toast" class="toast"></div>
+
+<!-- LOGIN -->
+<section id="loginPage" class="login-page">
+    <div class="login-card">
+        <div class="brand-logo">
+            <div class="logo-icon">س</div>
+            <div>
+                <h1>سپیدماکیان</h1>
+                <span>واحد ترابری</span>
+            </div>
+        </div>
+
+        <div class="login-heading">
+            <h2>ورود به سامانه</h2>
+            <p>سامانه ارزیابی عملکرد ترابری حمل جوجه</p>
+        </div>
+
+        <form id="loginForm">
+            <label for="username">نام کاربری</label>
+            <input id="username" autocomplete="username"
+                   placeholder="نام کاربری خود را وارد کنید" required>
+
+            <label for="password">رمز عبور</label>
+            <input id="password" type="password"
+                   autocomplete="current-password"
+                   placeholder="رمز عبور" required>
+
+            <button type="submit" class="btn primary full">
+                ورود به سامانه
+            </button>
+        </form>
+
+        <div class="login-footer">
+            سپیدماکیان | سامانه داخلی ترابری
+        </div>
+    </div>
+</section>
+
+<!-- APPLICATION -->
+<div id="appPage" class="app-page hidden">
+
+    <aside class="sidebar">
+        <div class="sidebar-brand">
+            <div class="logo-icon">س</div>
+            <div>
+                <strong>سپیدماکیان</strong>
+                <small>سامانه ترابری</small>
+            </div>
+        </div>
+
+        <div class="sidebar-user">
+            <div class="avatar" id="userAvatar">ک</div>
+            <div>
+                <strong id="sidebarName">کاربر</strong>
+                <small id="sidebarRole">کارشناس</small>
+            </div>
+        </div>
+
+        <nav id="adminNav" class="navigation hidden">
+            <div class="nav-caption">مدیریت</div>
+            <button class="nav-item active" data-page="dashboard">
+                <span>▦</span> داشبورد
+            </button>
+            <button class="nav-item" data-page="reports">
+                <span>▤</span> گزارش ارزیابی‌ها
+            </button>
+            <button class="nav-item" data-page="users">
+                <span>♙</span> مدیریت کارشناسان
+            </button>
+            <button class="nav-item" data-page="units">
+                <span>⌂</span> مدیریت واحدها
+            </button>
+        </nav>
+
+        <nav id="expertNav" class="navigation hidden">
+            <div class="nav-caption">کارشناس واحد</div>
+            <button class="nav-item active" data-page="evaluation">
+                <span>✎</span> ثبت ارزیابی روزانه
+            </button>
+            <button class="nav-item" data-page="history">
+                <span>▤</span> سوابق ارزیابی
+            </button>
+        </nav>
+
+        <div class="sidebar-bottom">
+            <button id="logoutBtn" class="logout-button">
+                ⇥ خروج از حساب
+            </button>
+        </div>
+    </aside>
+
+    <main class="main-content">
+        <header class="topbar">
+            <div>
+                <h2 id="pageTitle">داشبورد</h2>
+                <p id="pageSubtitle">مدیریت ارزیابی عملکرد ترابری</p>
+            </div>
+            <div class="topbar-date" id="todayText"></div>
+        </header>
+
+        <!-- ADMIN DASHBOARD -->
+        <section id="page-dashboard" class="page-section hidden">
+            <div class="welcome-card">
+                <div>
+                    <h2>پنل مدیریت ترابری</h2>
+                    <p>گزارش عملکرد و ارزیابی روزانه واحدها</p>
+                </div>
+                <div class="welcome-icon">🚚</div>
+            </div>
+
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <span>تعداد ارزیابی‌ها</span>
+                    <strong id="statEvaluations">۰</strong>
+                    <small>در بازه انتخابی</small>
+                </div>
+                <div class="stat-card">
+                    <span>تعداد واحدها</span>
+                    <strong id="statUnits">۰</strong>
+                    <small>واحدهای فعال</small>
+                </div>
+                <div class="stat-card">
+                    <span>میانگین امتیاز</span>
+                    <strong id="statAverage">۰</strong>
+                    <small>از ۱۰۰</small>
+                </div>
+                <div class="stat-card">
+                    <span>ارزیابی نشده</span>
+                    <strong id="statPending">۰</strong>
+                    <small>واحدهای باقی‌مانده امروز</small>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-heading">
+                    <div>
+                        <h3>وضعیت ارزیابی امروز</h3>
+                        <p>واحدهایی که هنوز ارزیابی ثبت نکرده‌اند</p>
+                    </div>
+                    <button class="btn outline" id="refreshDashboard">بروزرسانی</button>
+                </div>
+                <div id="pendingList" class="pending-list"></div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-heading">
+                    <div>
+                        <h3>آخرین ارزیابی‌ها</h3>
+                        <p>آخرین گزارش‌های ثبت‌شده</p>
+                    </div>
+                    <button class="btn outline" data-goto="reports">مشاهده همه</button>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>تاریخ</th>
+                                <th>واحد</th>
+                                <th>تعداد خودرو</th>
+                                <th>میانگین</th>
+                                <th>امتیاز</th>
+                                <th>وضعیت</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dashboardTable"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- REPORTS -->
+        <section id="page-reports" class="page-section hidden">
+            <div class="panel">
+                <div class="panel-heading">
+                    <div>
+                        <h3>گزارش ارزیابی‌ها</h3>
+                        <p>جستجو و بررسی عملکرد واحدها</p>
+                    </div>
+                    <button id="exportBtn" class="btn success">
+                        ↓ خروجی Excel
+                    </button>
+                </div>
+
+                <div class="filters">
+                    <div>
+                        <label>از تاریخ</label>
+                        <input type="date" id="filterFrom">
+                    </div>
+                    <div>
+                        <label>تا تاریخ</label>
+                        <input type="date" id="filterTo">
+                    </div>
+                    <div>
+                        <label>واحد</label>
+                        <select id="filterUnit">
+                            <option value="">همه واحدها</option>
+                        </select>
+                    </div>
+                    <button id="filterBtn" class="btn primary">جستجو</button>
+                </div>
+
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>تاریخ</th>
+                                <th>واحد</th>
+                                <th>خودرو</th>
+                                <th>رانندگی</th>
+                                <th>همکاری</th>
+                                <th>حضور</th>
+                                <th>وظایف</th>
+                                <th>قرنطینه</th>
+                                <th>انضباط</th>
+                                <th>میانگین</th>
+                                <th>امتیاز</th>
+                                <th>مشکل</th>
+                                <th>عملیات</th>
+                            </tr>
+                        </thead>
+                        <tbody id="reportsTable"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- USERS -->
+        <section id="page-users" class="page-section hidden">
+            <div class="panel">
+                <div class="panel-heading">
+                    <div>
+                        <h3>مدیریت کارشناسان</h3>
+                        <p>ایجاد حساب کاربری و مدیریت دسترسی‌ها</p>
+                    </div>
+                </div>
+
+                <form id="userForm" class="form-grid">
+                    <div>
+                        <label>نام و نام خانوادگی</label>
+                        <input id="newFullName" required>
+                    </div>
+                    <div>
+                        <label>نام کاربری</label>
+                        <input id="newUsername" required>
+                    </div>
+                    <div>
+                        <label>رمز عبور اولیه</label>
+                        <input id="newPassword" type="password"
+                               minlength="10" required>
+                    </div>
+                    <div>
+                        <label>واحد مربوطه</label>
+                        <select id="newUserUnit" required></select>
+                    </div>
+                    <div class="form-action">
+                        <button class="btn primary" type="submit">
+                            + ایجاد حساب کاربری
+                        </button>
+                    </div>
+                </form>
+
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>نام کارشناس</th>
+                                <th>نام کاربری</th>
+                                <th>واحد</th>
+                                <th>وضعیت</th>
+                                <th>عملیات</th>
+                            </tr>
+                        </thead>
+                        <tbody id="usersTable"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- UNITS -->
+        <section id="page-units" class="page-section hidden">
+            <div class="panel">
+                <div class="panel-heading">
+                    <div>
+                        <h3>مدیریت واحدها</h3>
+                        <p>افزودن واحدهای مقصد حمل جوجه</p>
+                    </div>
+                </div>
+
+                <form id="unitForm" class="inline-form">
+                    <input id="newUnitName" placeholder="نام واحد جدید" required>
+                    <button class="btn primary">افزودن واحد</button>
+                </form>
+
+                <div id="unitsList" class="units-list"></div>
+            </div>
+        </section>
+
+        <!-- EXPERT EVALUATION -->
+        <section id="page-evaluation" class="page-section hidden">
+            <div class="unit-banner">
+                <div>
+                    <span>واحد شما</span>
+                    <h2 id="expertUnitName">واحد</h2>
+                </div>
+                <div class="unit-icon">🏭</div>
+            </div>
+
+            <form id="evaluationForm">
+                <div class="panel">
+                    <div class="panel-heading">
+                        <div>
+                            <h3>ارزیابی روزانه ترابری</h3>
+                            <p>یک ارزیابی کلی برای تمام خودروهای امروز</p>
+                        </div>
+                        <span id="evaluationState" class="status-badge">جدید</span>
+                    </div>
+
+                    <div class="form-grid">
+                        <div>
+                            <label>تاریخ ارزیابی</label>
+                            <input type="date" id="evalDate" required>
+                        </div>
+                        <div>
+                            <label>تعداد خودروهای مراجعه‌کننده</label>
+                            <input type="number" id="vehicleCount"
+                                   min="0" max="500" value="0" required>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-heading">
+                        <div>
+                            <h3>امتیازدهی عملکرد ترابری</h3>
+                            <p>برای هر معیار یک امتیاز از ۱ تا ۵ انتخاب کنید</p>
+                        </div>
+                    </div>
+
+                    <div id="ratingsContainer"></div>
+
+                    <div class="score-result">
+                        <div>
+                            <span>میانگین امتیاز</span>
+                            <strong id="averageScore">۰ از ۵</strong>
+                        </div>
+                        <div>
+                            <span>امتیاز نهایی</span>
+                            <strong id="totalScore">۰ از ۱۰۰</strong>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <h3>وضعیت کلی ترابری</h3>
+                    <p class="muted">ارزیابی کلی شما از عملکرد خودروها و رانندگان امروز</p>
+
+                    <div class="status-options">
+                        <label><input type="radio" name="overallStatus" value="عالی"> عالی</label>
+                        <label><input type="radio" name="overallStatus" value="خوب"> خوب</label>
+                        <label><input type="radio" name="overallStatus" value="متوسط"> متوسط</label>
+                        <label><input type="radio" name="overallStatus" value="ضعیف"> ضعیف</label>
+                    </div>
+
+                    <label>توضیحات کلی (اختیاری)</label>
+                    <textarea id="generalComment" rows="3"
+                              placeholder="وضعیت کلی سرویس حمل جوجه را توضیح دهید..."></textarea>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-heading">
+                        <div>
+                            <h3>ثبت موارد و مشکلات</h3>
+                            <p>در صورت وجود مشکل، مشخصات راننده یا خودرو را وارد کنید</p>
+                        </div>
+                    </div>
+
+                    <label class="problem-toggle">
+                        <input type="checkbox" id="hasProblem">
+                        امروز مورد یا مشکلی وجود داشته است
+                    </label>
+
+                    <div id="problemFields" class="problem-fields hidden">
+                        <div class="form-grid">
+                            <div>
+                                <label>نام راننده مربوطه (اختیاری)</label>
+                                <input id="problemDriver">
+                            </div>
+                            <div>
+                                <label>شماره پلاک خودرو (اختیاری)</label>
+                                <input id="problemVehicle">
+                            </div>
+                        </div>
+                        <label>شرح مشکل</label>
+                        <textarea id="problemDescription" rows="4"
+                                  placeholder="شرح کامل مشکل را وارد کنید..." ></textarea>
+                    </div>
+                </div>
+
+                <button class="btn primary full submit-evaluation" type="submit">
+                    ثبت نهایی ارزیابی روزانه
+                </button>
+            </form>
+        </section>
+
+        <!-- EXPERT HISTORY -->
+        <section id="page-history" class="page-section hidden">
+            <div class="panel">
+                <h3>سوابق ارزیابی واحد</h3>
+                <p class="muted">سوابق ثبت‌شده توسط واحد شما</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>تاریخ</th>
+                                <th>خودرو</th>
+                                <th>میانگین</th>
+                                <th>امتیاز</th>
+                                <th>وضعیت</th>
+                                <th>مشکل</th>
+                            </tr>
+                        </thead>
+                        <tbody id="historyTable"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+    </main>
+</div>
+
+<!-- EDIT EVALUATION MODAL -->
+<div id="editModal" class="modal hidden">
+    <div class="modal-card">
+        <div class="modal-heading">
+            <h3>مشاهده جزئیات ارزیابی</h3>
+            <button id="closeModal" class="close-btn">×</button>
+        </div>
+        <div id="modalContent"></div>
+    </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
