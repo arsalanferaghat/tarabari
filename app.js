@@ -395,10 +395,6 @@ async function loadUnits() {
   }
 }
 
-/* =========================================
-   مدیریت واحدها - جستجو، ویرایش و حذف
-   ========================================= */
-
 function renderUnits() {
   const container = $('unitsList');
   if (!container) return;
@@ -440,7 +436,6 @@ function renderUnits() {
             <th>عملیات</th>
           </tr>
         </thead>
-
         <tbody>
           ${filteredUnits.map((unit, index) => {
             const active = Number(unit.active) !== 0;
@@ -448,53 +443,28 @@ function renderUnits() {
             return `
               <tr>
                 <td>${index + 1}</td>
-
                 <td>${escapeHTML(unit.name)}</td>
-
                 <td>
                   <span class="${active ? 'status-active' : 'status-inactive'}">
                     ${active ? 'فعال' : 'غیرفعال'}
                   </span>
                 </td>
-
                 <td>
-                  <div style="
-                    display:flex;
-                    gap:7px;
-                    flex-wrap:wrap;
-                  ">
-
+                  <div style="display:flex;gap:7px;flex-wrap:wrap;">
                     <button
                       type="button"
                       class="edit-unit-btn"
                       data-unit-id="${Number(unit.id)}"
-                      style="
-                        background:#146c43;
-                        color:white;
-                        border:0;
-                        border-radius:7px;
-                        padding:7px 13px;
-                        cursor:pointer;
-                      ">
+                      style="background:#146c43;color:white;border:0;border-radius:7px;padding:7px 13px;cursor:pointer;">
                       ویرایش
                     </button>
-
                     <button
                       type="button"
                       class="delete-unit-btn"
                       data-unit-id="${Number(unit.id)}"
-                      data-unit-name="${escapeHTML(unit.name)}"
-                      style="
-                        background:#b83232;
-                        color:white;
-                        border:0;
-                        border-radius:7px;
-                        padding:7px 13px;
-                        cursor:pointer;
-                      ">
+                      style="background:#b83232;color:white;border:0;border-radius:7px;padding:7px 13px;cursor:pointer;">
                       حذف
                     </button>
-
                   </div>
                 </td>
               </tr>
@@ -505,29 +475,22 @@ function renderUnits() {
     </div>
   `;
 
-  // دکمه ویرایش
   container.querySelectorAll('.edit-unit-btn').forEach(button => {
     button.addEventListener('click', () => {
       editUnit(Number(button.dataset.unitId));
     });
   });
 
-  // دکمه حذف
   container.querySelectorAll('.delete-unit-btn').forEach(button => {
     button.addEventListener('click', () => {
       const unit = unitsCache.find(
         item => Number(item.id) === Number(button.dataset.unitId)
       );
 
-      if (unit) {
-        deleteUnit(Number(unit.id), unit.name);
-      }
+      if (unit) deleteUnit(Number(unit.id), unit.name);
     });
   });
 }
-
-
-/* ویرایش نام واحد */
 
 async function editUnit(id) {
   const unit = unitsCache.find(
@@ -538,10 +501,7 @@ async function editUnit(id) {
     return showError('واحد موردنظر پیدا نشد.');
   }
 
-  const newName = prompt(
-    'نام جدید واحد را وارد کنید:',
-    unit.name
-  );
+  const newName = prompt('نام جدید واحد را وارد کنید:', unit.name);
 
   if (newName === null) return;
 
@@ -569,10 +529,7 @@ async function editUnit(id) {
   try {
     await api('/api/admin/units', {
       method: 'PATCH',
-      body: JSON.stringify({
-        id: id,
-        name: name
-      })
+      body: JSON.stringify({ id, name })
     });
 
     showToast('نام واحد با موفقیت ویرایش شد');
@@ -584,9 +541,6 @@ async function editUnit(id) {
     showError(error.message);
   }
 }
-
-
-/* حذف واحد */
 
 async function deleteUnit(id, name) {
   if (!id) return;
@@ -613,8 +567,6 @@ async function deleteUnit(id, name) {
     showError(error.message);
   }
 }
-
-/* ثبت واحد جدید */
 
 async function handleUnitSubmit(event) {
   event.preventDefault();
@@ -649,6 +601,7 @@ async function handleUnitSubmit(event) {
 
 /* =========================================
    ورود گروهی واحدها از Excel و CSV
+   شش ستون اطلاعاتی
    ========================================= */
 
 function parseCSV(text) {
@@ -668,10 +621,16 @@ function parseCSV(text) {
       i++;
     } else if (char === '"') {
       insideQuotes = !insideQuotes;
-    } else if ((char === ',' || char === ';' || char === '\t') && !insideQuotes) {
+    } else if (
+      (char === ',' || char === ';' || char === '\t') &&
+      !insideQuotes
+    ) {
       row.push(cell);
       cell = '';
-    } else if ((char === '\n' || char === '\r') && !insideQuotes) {
+    } else if (
+      (char === '\n' || char === '\r') &&
+      !insideQuotes
+    ) {
       if (char === '\r' && next === '\n') i++;
 
       row.push(cell);
@@ -696,36 +655,156 @@ function parseCSV(text) {
   return rows;
 }
 
-function extractUnitNames(rows) {
-  if (!Array.isArray(rows)) return [];
+/* یکسان‌سازی عنوان ستون‌ها */
 
-  const names = [];
+function normalizeHeader(value) {
+  return String(value ?? '')
+    .trim()
+    .replace(/\u200c/g, '')
+    .replace(/\s+/g, '')
+    .replace(/ي/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/[‌_ـ\-]/g, '')
+    .toLocaleLowerCase('fa');
+}
 
-  rows.forEach((row, index) => {
-    let value = Array.isArray(row) ? row[0] : row;
+/* تشخیص عنوان ستون‌ها */
 
-    value = String(value ?? '').trim();
+const UNIT_HEADER_ALIASES = {
+  name: [
+    'نامواحد', 'واحد', 'نام', 'name', 'unit', 'unitname'
+  ],
+  province: [
+    'استان', 'ناماستان', 'province'
+  ],
+  city: [
+    'شهر', 'نامشهر', 'city'
+  ],
+  ownership: [
+    'مالکیت', 'نوعمالکیت', 'مالک', 'ownership'
+  ],
+  rahkaran_code: [
+    'کدراهکارانی', 'کدراهکاران', 'راهکارانی', 'کدراهکارانسیستم',
+    'rahkarancode', 'rahkaran'
+  ],
+  expert_phone: [
+    'شمارهداخلی', 'داخلی', 'شمارههمراهکارشناس',
+    'همراهکارشناس', 'تلفنکارشناس', 'شمارهتماس',
+    'شمارهتلفن', 'expertphone', 'phone', 'mobile'
+  ]
+};
 
-    if (!value) return;
+function detectUnitHeader(row) {
+  const normalized = row.map(normalizeHeader);
 
-    if (index === 0) {
-      const header = normalizeName(value);
+  const mapping = {};
 
-      if (
-        header.includes('نام واحد') ||
-        header === 'واحد' ||
-        header === 'نام' ||
-        header === 'name' ||
-        header === 'unit'
-      ) {
-        return;
+  for (const [field, aliases] of Object.entries(UNIT_HEADER_ALIASES)) {
+    const index = normalized.findIndex(value =>
+      aliases.includes(value)
+    );
+
+    if (index >= 0) mapping[field] = index;
+  }
+
+  return mapping;
+}
+
+/* تبدیل ردیف Excel به اطلاعات یک واحد */
+
+function cleanCell(value) {
+  return String(value ?? '')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+function extractUnits(rows) {
+  if (!Array.isArray(rows) || !rows.length) return [];
+
+  const firstRow = rows[0].map(value => cleanCell(value));
+  const detectedHeader = detectUnitHeader(firstRow);
+
+  const hasHeader = Object.keys(detectedHeader).length > 0;
+
+  const mapping = hasHeader
+    ? detectedHeader
+    : {
+        name: 0,
+        province: 1,
+        city: 2,
+        ownership: 3,
+        rahkaran_code: 4,
+        expert_phone: 5
+      };
+
+  const startIndex = hasHeader ? 1 : 0;
+
+  const units = [];
+
+  for (let i = startIndex; i < rows.length; i++) {
+    const row = rows[i];
+
+    if (!Array.isArray(row)) continue;
+
+    const unit = {
+      name: cleanCell(row[mapping.name]),
+      province: cleanCell(row[mapping.province]),
+      city: cleanCell(row[mapping.city]),
+      ownership: cleanCell(row[mapping.ownership]),
+      rahkaran_code: cleanCell(row[mapping.rahkaran_code]),
+      expert_phone: cleanCell(row[mapping.expert_phone])
+    };
+
+    if (!unit.name) continue;
+
+    units.push(unit);
+  }
+
+  return units;
+}
+
+/* ادغام واحدهای تکراری داخل فایل
+   مقدار غیرخالی ردیف جدید جایگزین قبلی می‌شود */
+
+function mergeDuplicateUnits(units) {
+  const map = new Map();
+
+  let duplicateCount = 0;
+
+  for (const unit of units) {
+    const key = normalizeName(unit.name);
+
+    if (!key) continue;
+
+    if (!map.has(key)) {
+      map.set(key, { ...unit });
+      continue;
+    }
+
+    duplicateCount++;
+
+    const previous = map.get(key);
+
+    for (const field of [
+      'name',
+      'province',
+      'city',
+      'ownership',
+      'rahkaran_code',
+      'expert_phone'
+    ]) {
+      if (cleanCell(unit[field])) {
+        previous[field] = cleanCell(unit[field]);
       }
     }
 
-    names.push(value);
-  });
+    map.set(key, previous);
+  }
 
-  return names;
+  return {
+    units: [...map.values()],
+    duplicateCount
+  };
 }
 
 async function readUnitsFile(file) {
@@ -737,7 +816,7 @@ async function readUnitsFile(file) {
 
   if (extension === 'csv' || extension === 'txt') {
     const text = await file.text();
-    return extractUnitNames(parseCSV(text));
+    return extractUnits(parseCSV(text));
   }
 
   if (extension === 'xlsx' || extension === 'xls') {
@@ -765,11 +844,13 @@ async function readUnitsFile(file) {
       raw: false
     });
 
-    return extractUnitNames(rows);
+    return extractUnits(rows);
   }
 
   throw new Error('فرمت فایل پشتیبانی نمی‌شود. Excel یا CSV انتخاب کنید.');
 }
+
+/* ارسال واحدها به سرور */
 
 async function importUnitsFromFile() {
   const fileInput = $('unitsFile') || $('unitImportFile');
@@ -792,55 +873,33 @@ async function importUnitsFromFile() {
       statusBox.textContent = 'در حال خواندن فایل...';
     }
 
-    const names = await readUnitsFile(file);
+    const allUnits = await readUnitsFile(file);
 
-    if (!names.length) {
-      throw new Error('هیچ نام واحدی در ستون اول فایل پیدا نشد.');
+    if (!allUnits.length) {
+      throw new Error('هیچ واحد معتبری در فایل پیدا نشد.');
     }
 
-    const uniqueNames = [];
-    const seen = new Set();
+    const merged = mergeDuplicateUnits(allUnits);
+    const units = merged.units;
 
-    let duplicateInFile = 0;
-    let emptyCount = 0;
-
-    for (const rawName of names) {
-      const name = String(rawName || '').trim().replace(/\s+/g, ' ');
-
-      if (!name) {
-        emptyCount++;
-        continue;
-      }
-
-      const key = normalizeName(name);
-
-      if (seen.has(key)) {
-        duplicateInFile++;
-        continue;
-      }
-
-      seen.add(key);
-      uniqueNames.push(name);
-    }
-
-    if (!uniqueNames.length) {
+    if (!units.length) {
       throw new Error('نام واحد معتبر برای ثبت وجود ندارد.');
     }
 
     if (statusBox) {
       statusBox.textContent =
-        `تعداد ${uniqueNames.length} واحد یکتا شناسایی شد؛ در حال ارسال...`;
+        `${units.length} واحد شناسایی شد؛ در حال ارسال اطلاعات...`;
     }
 
     let totalInserted = 0;
-    let totalDuplicates = duplicateInFile;
-    let totalSkipped = emptyCount;
+    let totalUpdated = 0;
+    let totalDuplicates = merged.duplicateCount;
+    let totalSkipped = allUnits.length - units.length;
 
-    // ارسال در بسته‌های ۱۰۰ تایی
     const chunkSize = 100;
 
-    for (let i = 0; i < uniqueNames.length; i += chunkSize) {
-      const chunk = uniqueNames.slice(i, i + chunkSize);
+    for (let i = 0; i < units.length; i += chunkSize) {
+      const chunk = units.slice(i, i + chunkSize);
 
       const result = await api('/api/admin/units/import', {
         method: 'POST',
@@ -850,12 +909,13 @@ async function importUnitsFromFile() {
       });
 
       totalInserted += Number(result.inserted || 0);
+      totalUpdated += Number(result.updated || 0);
       totalDuplicates += Number(result.duplicates || 0);
       totalSkipped += Number(result.skipped || 0);
 
       if (statusBox) {
         statusBox.textContent =
-          `در حال ثبت: ${Math.min(i + chunk.length, uniqueNames.length)} از ${uniqueNames.length}`;
+          `در حال ارسال: ${Math.min(i + chunk.length, units.length)} از ${units.length}`;
       }
     }
 
@@ -863,7 +923,7 @@ async function importUnitsFromFile() {
     await loadAdminDashboard();
 
     const message =
-      `ورود گروهی انجام شد. ثبت‌شده: ${totalInserted} | تکراری: ${totalDuplicates} | خالی: ${totalSkipped}`;
+      `ورود گروهی انجام شد. ثبت جدید: ${totalInserted} | به‌روزرسانی: ${totalUpdated} | تکراری داخل فایل: ${merged.duplicateCount} | ردشده: ${totalSkipped}`;
 
     if (statusBox) {
       statusBox.textContent = message;
@@ -1397,10 +1457,11 @@ document.addEventListener('DOMContentLoaded', () => {
   $('logoutBtn')?.addEventListener('click', logout);
 
   $('unitForm')?.addEventListener('submit', handleUnitSubmit);
-   // جستجوی لحظه‌ای واحدها
-$('unitSearch')?.addEventListener('input', () => {
-  renderUnits();
-});
+
+  $('unitSearch')?.addEventListener('input', () => {
+    renderUnits();
+  });
+
   $('userForm')?.addEventListener('submit', handleUserSubmit);
 
   $('evaluationForm')?.addEventListener('submit', handleEvaluationSubmit);
@@ -1423,11 +1484,9 @@ $('unitSearch')?.addEventListener('input', () => {
     showSection('evaluationFormSection');
   });
 
-  // دکمه ورود گروهی
   $('importUnitsBtn')?.addEventListener('click', importUnitsFromFile);
   $('importUnitsButton')?.addEventListener('click', importUnitsFromFile);
 
-  // امکان انتخاب فایل و نمایش نام آن
   const unitsFileInput = $('unitsFile') || $('unitImportFile');
 
   unitsFileInput?.addEventListener('change', () => {
