@@ -395,13 +395,37 @@ async function loadUnits() {
   }
 }
 
+/* =========================================
+   مدیریت واحدها - جستجو، ویرایش و حذف
+   ========================================= */
+
 function renderUnits() {
   const container = $('unitsList');
   if (!container) return;
 
+  const searchInput = $('unitSearch');
+  const searchText = normalizeName(searchInput?.value || '');
+
+  const filteredUnits = unitsCache.filter(unit =>
+    normalizeName(unit.name).includes(searchText)
+  );
+
+  const countBox = $('unitsSearchCount');
+
+  if (countBox) {
+    countBox.textContent =
+      `نمایش ${filteredUnits.length} واحد از مجموع ${unitsCache.length} واحد`;
+  }
+
   if (!unitsCache.length) {
     container.innerHTML =
       '<div class="empty-state">هنوز واحدی ثبت نشده است.</div>';
+    return;
+  }
+
+  if (!filteredUnits.length) {
+    container.innerHTML =
+      '<div class="empty-state">واحدی با این نام پیدا نشد.</div>';
     return;
   }
 
@@ -410,39 +434,68 @@ function renderUnits() {
       <table>
         <thead>
           <tr>
+            <th>ردیف</th>
             <th>نام واحد</th>
             <th>وضعیت</th>
             <th>عملیات</th>
           </tr>
         </thead>
+
         <tbody>
-          ${unitsCache.map(unit => {
+          ${filteredUnits.map((unit, index) => {
             const active = Number(unit.active) !== 0;
 
             return `
               <tr>
+                <td>${index + 1}</td>
+
                 <td>${escapeHTML(unit.name)}</td>
+
                 <td>
                   <span class="${active ? 'status-active' : 'status-inactive'}">
                     ${active ? 'فعال' : 'غیرفعال'}
                   </span>
                 </td>
+
                 <td>
-                  <button
-                    type="button"
-                    class="delete-unit-btn"
-                    data-unit-id="${Number(unit.id)}"
-                    data-unit-name="${escapeHTML(unit.name)}"
-                    style="
-                      background:#b83232;
-                      color:white;
-                      border:0;
-                      border-radius:7px;
-                      padding:7px 13px;
-                      cursor:pointer;
-                    ">
-                    حذف
-                  </button>
+                  <div style="
+                    display:flex;
+                    gap:7px;
+                    flex-wrap:wrap;
+                  ">
+
+                    <button
+                      type="button"
+                      class="edit-unit-btn"
+                      data-unit-id="${Number(unit.id)}"
+                      style="
+                        background:#146c43;
+                        color:white;
+                        border:0;
+                        border-radius:7px;
+                        padding:7px 13px;
+                        cursor:pointer;
+                      ">
+                      ویرایش
+                    </button>
+
+                    <button
+                      type="button"
+                      class="delete-unit-btn"
+                      data-unit-id="${Number(unit.id)}"
+                      data-unit-name="${escapeHTML(unit.name)}"
+                      style="
+                        background:#b83232;
+                        color:white;
+                        border:0;
+                        border-radius:7px;
+                        padding:7px 13px;
+                        cursor:pointer;
+                      ">
+                      حذف
+                    </button>
+
+                  </div>
                 </td>
               </tr>
             `;
@@ -452,15 +505,86 @@ function renderUnits() {
     </div>
   `;
 
+  // دکمه ویرایش
+  container.querySelectorAll('.edit-unit-btn').forEach(button => {
+    button.addEventListener('click', () => {
+      editUnit(Number(button.dataset.unitId));
+    });
+  });
+
+  // دکمه حذف
   container.querySelectorAll('.delete-unit-btn').forEach(button => {
     button.addEventListener('click', () => {
-      deleteUnit(
-        Number(button.dataset.unitId),
-        button.dataset.unitName
+      const unit = unitsCache.find(
+        item => Number(item.id) === Number(button.dataset.unitId)
       );
+
+      if (unit) {
+        deleteUnit(Number(unit.id), unit.name);
+      }
     });
   });
 }
+
+
+/* ویرایش نام واحد */
+
+async function editUnit(id) {
+  const unit = unitsCache.find(
+    item => Number(item.id) === Number(id)
+  );
+
+  if (!unit) {
+    return showError('واحد موردنظر پیدا نشد.');
+  }
+
+  const newName = prompt(
+    'نام جدید واحد را وارد کنید:',
+    unit.name
+  );
+
+  if (newName === null) return;
+
+  const name = newName.trim().replace(/\s+/g, ' ');
+
+  if (!name) {
+    return showError('نام واحد نمی‌تواند خالی باشد.');
+  }
+
+  if (name === unit.name) return;
+
+  const duplicate = unitsCache.some(item =>
+    Number(item.id) !== Number(id) &&
+    normalizeName(item.name) === normalizeName(name)
+  );
+
+  if (duplicate) {
+    return showError('واحدی با این نام قبلاً ثبت شده است.');
+  }
+
+  if (!confirm(`نام واحد «${unit.name}» به «${name}» تغییر کند؟`)) {
+    return;
+  }
+
+  try {
+    await api('/api/admin/units', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        id: id,
+        name: name
+      })
+    });
+
+    showToast('نام واحد با موفقیت ویرایش شد');
+
+    await loadUnits();
+    await loadAdminDashboard();
+
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
 
 /* حذف واحد */
 
