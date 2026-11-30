@@ -21,16 +21,20 @@
 
       <form id="loginForm">
         <label for="username">نام کاربری</label>
-        <input id="username" type="text" autocomplete="username"
-               placeholder="نام کاربری خود را وارد کنید" required>
+        <input id="username" type="text"
+               autocomplete="username"
+               placeholder="نام کاربری خود را وارد کنید"
+               required>
 
         <label for="password">رمز عبور</label>
         <input id="password" type="password"
                autocomplete="current-password"
-               placeholder="رمز عبور را وارد کنید" required>
+               placeholder="رمز عبور را وارد کنید"
+               required>
 
         <button type="submit" id="loginBtn">ورود به سامانه</button>
       </form>
+
       <div id="loginError" class="error-message"></div>
     </section>
   </main>
@@ -43,6 +47,7 @@
         <strong>سامانه ارزیابی ترابری</strong>
         <small>شرکت سپید ماکیان</small>
       </div>
+
       <div class="user-area">
         <span id="currentUser">کاربر</span>
         <button id="logoutBtn" class="logout-btn">خروج</button>
@@ -54,19 +59,43 @@
       <!-- منوی مدیر -->
       <aside id="adminSidebar" class="sidebar hidden">
         <h3>پنل مدیریت</h3>
-        <button data-section="adminDashboard" class="nav-btn active">داشبورد</button>
-        <button data-section="unitsSection" class="nav-btn">مدیریت واحدها</button>
-        <button data-section="usersSection" class="nav-btn">مدیریت کارشناسان</button>
-        <button data-section="evaluationsSection" class="nav-btn">ارزیابی‌ها</button>
-        <button data-section="reportsSection" class="nav-btn">گزارش‌ها و خروجی</button>
+
+        <button data-section="adminDashboard" class="nav-btn active">
+          داشبورد
+        </button>
+
+        <button data-section="unitsSection" class="nav-btn">
+          مدیریت واحدها
+        </button>
+
+        <button data-section="usersSection" class="nav-btn">
+          مدیریت کارشناسان
+        </button>
+
+        <button data-section="evaluationsSection" class="nav-btn">
+          ارزیابی‌ها
+        </button>
+
+        <button data-section="reportsSection" class="nav-btn">
+          گزارش‌ها و خروجی
+        </button>
       </aside>
 
       <!-- منوی کارشناس -->
       <aside id="expertSidebar" class="sidebar hidden">
         <h3>پنل کارشناس</h3>
-        <button data-section="expertDashboard" class="nav-btn active">صفحه اصلی</button>
-        <button data-section="evaluationFormSection" class="nav-btn">ثبت ارزیابی</button>
-        <button data-section="historySection" class="nav-btn">سوابق ارزیابی</button>
+
+        <button data-section="expertDashboard" class="nav-btn active">
+          صفحه اصلی
+        </button>
+
+        <button data-section="evaluationFormSection" class="nav-btn">
+          ثبت ارزیابی
+        </button>
+
+        <button data-section="historySection" class="nav-btn">
+          سوابق ارزیابی
+        </button>
       </aside>
 
       <main class="content">
@@ -74,24 +103,29 @@
         <!-- داشبورد مدیر -->
         <section id="adminDashboard" class="page-section hidden">
           <h2>داشبورد مدیریت</h2>
+
           <div class="stats-grid">
             <div class="stat-card">
               <span>تعداد واحدها</span>
               <strong id="statUnits">۰</strong>
             </div>
+
             <div class="stat-card">
               <span>تعداد کارشناسان</span>
               <strong id="statUsers">۰</strong>
             </div>
+
             <div class="stat-card">
               <span>تعداد ارزیابی‌ها</span>
               <strong id="statEvaluations">۰</strong>
             </div>
+
             <div class="stat-card">
               <span>میانگین امتیاز</span>
               <strong id="statAverage">۰٪</strong>
             </div>
           </div>
+
           <div class="panel">
             <h3>ارزیابی‌های اخیر</h3>
             <div id="recentEvaluations"></div>
@@ -100,94 +134,253 @@
 
         <!-- مدیریت واحدها -->
         <section id="unitsSection" class="page-section hidden">
+
           <h2>مدیریت واحدها</h2>
+
+          <!-- ثبت دستی واحد -->
           <div class="panel">
             <h3>افزودن واحد جدید</h3>
+
             <form id="unitForm" class="form-grid">
-              <input id="unitName" placeholder="نام واحد" required>
-              <input id="unitDescription" placeholder="توضیحات (اختیاری)">
-              <button type="submit">ثبت واحد</button>
+
+              <input
+                id="unitName"
+                placeholder="نام واحد"
+                required
+              >
+
+              <input
+                id="unitDescription"
+                placeholder="توضیحات (اختیاری)"
+              >
+
+              <button type="submit">
+                ثبت واحد
+              </button>
+
             </form>
           </div>
+
+          <!-- ورود گروهی از Excel -->
+          <div class="panel">
+
+            <h3>ورود گروهی واحدها از Excel</h3>
+
+            <p class="form-hint">
+              می‌توانید فهرست واحدها را از فایل Excel یا CSV وارد کنید.
+              نام واحدها باید در ستون اول فایل قرار داشته باشند.
+            </p>
+
+            <div style="
+              display:flex;
+              flex-direction:column;
+              gap:12px;
+              margin-top:15px;
+            ">
+
+              <label for="unitsFile">
+                انتخاب فایل Excel یا CSV
+              </label>
+
+              <input
+                type="file"
+                id="unitsFile"
+                accept=".xlsx,.xls,.csv,.txt"
+              >
+
+              <button
+                type="button"
+                id="importUnitsBtn"
+              >
+                ورود واحدها از فایل
+              </button>
+
+              <div
+                id="unitsImportStatus"
+                style="
+                  padding:12px;
+                  border-radius:8px;
+                  background:#f1f5f2;
+                  color:#263d30;
+                  min-height:20px;
+                  line-height:1.9;
+                  overflow-wrap:anywhere;
+                "
+              >
+                هنوز فایلی انتخاب نشده است.
+              </div>
+
+            </div>
+
+            <p class="form-hint">
+              واحدهای تکراری دوباره ثبت نمی‌شوند.
+              ورود اطلاعات در بسته‌های ۱۰۰ تایی انجام می‌شود.
+            </p>
+
+          </div>
+
+          <!-- فهرست واحدها -->
           <div class="panel">
             <h3>فهرست واحدها</h3>
             <div id="unitsList"></div>
           </div>
+
         </section>
 
         <!-- مدیریت کارشناسان -->
         <section id="usersSection" class="page-section hidden">
+
           <h2>مدیریت کارشناسان</h2>
+
           <div class="panel">
             <h3>ایجاد حساب کارشناس</h3>
+
             <form id="userForm" class="form-grid">
-              <input id="expertFullName" placeholder="نام و نام خانوادگی" required>
-              <input id="expertUsername" placeholder="نام کاربری" required>
-              <input id="expertPassword" type="password" placeholder="رمز عبور" required>
+
+              <input
+                id="expertFullName"
+                placeholder="نام و نام خانوادگی"
+                required
+              >
+
+              <input
+                id="expertUsername"
+                placeholder="نام کاربری"
+                required
+              >
+
+              <input
+                id="expertPassword"
+                type="password"
+                placeholder="رمز عبور"
+                required
+              >
+
               <select id="expertUnit" required>
                 <option value="">انتخاب واحد</option>
               </select>
-              <button type="submit">ایجاد حساب</button>
+
+              <button type="submit">
+                ایجاد حساب
+              </button>
+
             </form>
           </div>
+
           <div class="panel">
             <h3>فهرست کارشناسان</h3>
             <div id="usersList"></div>
           </div>
+
         </section>
 
         <!-- ارزیابی‌های مدیر -->
         <section id="evaluationsSection" class="page-section hidden">
+
           <h2>ارزیابی‌های ثبت‌شده</h2>
+
           <div class="panel">
+
             <div class="filter-row">
               <input type="date" id="evaluationFilterDate">
-              <button id="filterEvaluationsBtn">جستجو</button>
-              <button id="resetEvaluationsBtn" class="secondary-btn">نمایش همه</button>
+
+              <button id="filterEvaluationsBtn">
+                جستجو
+              </button>
+
+              <button
+                id="resetEvaluationsBtn"
+                class="secondary-btn"
+              >
+                نمایش همه
+              </button>
             </div>
+
             <div id="evaluationsList"></div>
+
           </div>
+
         </section>
 
         <!-- گزارش‌ها -->
         <section id="reportsSection" class="page-section hidden">
+
           <h2>گزارش‌ها و خروجی اطلاعات</h2>
+
           <div class="panel">
-            <p>دریافت اطلاعات ارزیابی‌ها در قالب قابل استفاده در Excel</p>
-            <button id="exportBtn">دریافت خروجی Excel</button>
+            <p>
+              دریافت اطلاعات ارزیابی‌ها در قالب قابل استفاده در Excel
+            </p>
+
+            <button id="exportBtn">
+              دریافت خروجی Excel
+            </button>
           </div>
+
         </section>
 
         <!-- داشبورد کارشناس -->
         <section id="expertDashboard" class="page-section hidden">
+
           <h2>پنل کارشناس</h2>
+
           <div class="panel welcome-panel">
+
             <h3 id="expertWelcome">خوش آمدید</h3>
-            <p>در این قسمت می‌توانید عملکرد کلی سرویس ترابری را ارزیابی کنید.</p>
-            <button id="goToEvaluationBtn">شروع ثبت ارزیابی</button>
+
+            <p>
+              در این قسمت می‌توانید عملکرد کلی سرویس ترابری را ارزیابی کنید.
+            </p>
+
+            <button id="goToEvaluationBtn">
+              شروع ثبت ارزیابی
+            </button>
+
           </div>
+
           <div class="panel">
             <h3>وضعیت ارزیابی امروز</h3>
-            <div id="todayStatus">در حال دریافت اطلاعات...</div>
+            <div id="todayStatus">
+              در حال دریافت اطلاعات...
+            </div>
           </div>
+
         </section>
 
         <!-- فرم ارزیابی -->
         <section id="evaluationFormSection" class="page-section hidden">
+
           <h2>ثبت ارزیابی عملکرد ترابری</h2>
 
           <div class="panel">
+
             <form id="evaluationForm">
 
               <div class="form-grid">
+
                 <div>
-                  <label for="evaluationDate">تاریخ ارزیابی</label>
-                  <input id="evaluationDate" type="date" required>
+                  <label for="evaluationDate">
+                    تاریخ ارزیابی
+                  </label>
+
+                  <input
+                    id="evaluationDate"
+                    type="date"
+                    required
+                  >
                 </div>
+
                 <div>
-                  <label>واحد ارزیابی‌شونده</label>
-                  <input id="evaluationUnitName" readonly>
+                  <label>
+                    واحد ارزیابی‌شونده
+                  </label>
+
+                  <input
+                    id="evaluationUnitName"
+                    readonly
+                  >
                 </div>
+
               </div>
 
               <p class="form-hint">
@@ -196,6 +389,7 @@
               </p>
 
               <h3>معیارهای ارزیابی</h3>
+
               <div id="criteriaContainer"></div>
 
               <div class="panel score-summary">
@@ -204,40 +398,69 @@
               </div>
 
               <h3>ثبت موارد و مشکلات احتمالی</h3>
+
               <p class="form-hint">
-                در صورت وجود مشکل، موضوع را شرح دهید و در صورت نیاز نام راننده یا پلاک خودرو را وارد کنید.
+                در صورت وجود مشکل، موضوع را شرح دهید و در صورت نیاز
+                نام راننده یا پلاک خودرو را وارد کنید.
               </p>
 
               <div id="issuesContainer"></div>
-              <button type="button" id="addIssueBtn" class="secondary-btn">
+
+              <button
+                type="button"
+                id="addIssueBtn"
+                class="secondary-btn"
+              >
                 افزودن مورد یا مشکل
               </button>
 
               <div class="form-group">
-                <label for="generalComment">توضیحات کلی کارشناس</label>
-                <textarea id="generalComment" rows="4"
-                  placeholder="وضعیت کلی عملکرد سرویس ترابری را توضیح دهید..."></textarea>
+
+                <label for="generalComment">
+                  توضیحات کلی کارشناس
+                </label>
+
+                <textarea
+                  id="generalComment"
+                  rows="4"
+                  placeholder="وضعیت کلی عملکرد سرویس ترابری را توضیح دهید..."
+                ></textarea>
+
               </div>
 
-              <button type="submit" id="submitEvaluationBtn">
+              <button
+                type="submit"
+                id="submitEvaluationBtn"
+              >
                 ثبت نهایی ارزیابی
               </button>
+
             </form>
+
           </div>
+
         </section>
 
         <!-- سوابق کارشناس -->
         <section id="historySection" class="page-section hidden">
+
           <h2>سوابق ارزیابی</h2>
+
           <div class="panel">
             <div id="expertHistory"></div>
           </div>
+
         </section>
 
       </main>
     </div>
   </div>
 
+  <!-- کتابخانه خواندن فایل‌های Excel -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+  <!-- کد اصلی سامانه -->
   <script src="app.js"></script>
+
 </body>
 </html>
