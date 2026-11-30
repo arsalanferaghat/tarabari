@@ -219,11 +219,25 @@
 
           </div>
 
-          <!-- فهرست واحدها -->
-          <div class="panel">
-            <h3>فهرست واحدها</h3>
-            <div id="unitsList"></div>
-          </div>
+<!-- فهرست و جستجوی واحدها -->
+<div class="panel">
+  <h3>فهرست واحدها</h3>
+
+  <div class="units-search-box">
+    <input
+      type="search"
+      id="unitSearch"
+      placeholder="جستجوی نام واحد..."
+      autocomplete="off"
+    >
+
+    <div id="unitsSearchCount" class="form-hint">
+      در حال دریافت فهرست واحدها...
+    </div>
+  </div>
+
+  <div id="unitsList"></div>
+</div>
 
         </section>
 
